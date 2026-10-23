@@ -3,9 +3,10 @@
 import os
 import requests
 import apprise
-from dotenv import load_dotenv
 
-load_dotenv()
+from .config import load_env
+
+load_env()
 
 
 def send_notification(

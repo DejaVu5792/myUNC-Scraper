@@ -2,11 +2,12 @@
 
 import os
 import requests
-from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, Page, Browser
 from playwright_stealth import Stealth
 
-load_dotenv()
+from .config import load_env
+
+load_env()
 
 BASE_URL = "https://my.unc.edu.ph/"
 def get_flaresolverr_session_info(url: str) -> tuple[list[dict] | None, str | None]:
@@ -346,7 +347,7 @@ def login(page: Page) -> None:
     username = os.getenv("UNC_USERNAME")
     password = os.getenv("UNC_PASSWORD")
     if not username or not password:
-        raise ValueError("UNC_USERNAME and UNC_PASSWORD must be set in .env")
+        raise ValueError("UNC_USERNAME and UNC_PASSWORD must be set in .env or ~/.config/myUNC-Scraper/config.env")
 
     # Use load instead of networkidle to prevent Turnstile challenges from blocking page.goto completion
     page.goto(BASE_URL, wait_until="load")

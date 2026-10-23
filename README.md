@@ -20,6 +20,19 @@ Chromium browser for you (answer `y`), or you can install it manually:
 ```bash
 playwright install chromium
 ```
+### Configuration
+Settings are read with this precedence (highest first):
+`environment variables` > `CLI flags` > `.env` (current directory) > `~/.config/myUNC-Scraper/config.env`
+
+For the installed tool, generate the config file and edit it:
+```bash
+myunc-scraper --create-config   # creates ~/.config/myUNC-Scraper/config.env (never overwrites)
+```
+For development, seed it from the repo template instead:
+```bash
+mkdir -p ~/.config/myUNC-Scraper
+cp config.env.example ~/.config/myUNC-Scraper/config.env
+```
 ### Shell completions (recommended)
 ```bash
 # Bash
@@ -36,7 +49,6 @@ Restart your shell (or `source` the completion file) afterward.
 ```bash
 uv sync
 uv run playwright install
-cp .env.example .env
 ```
 - Enter credentials in .env or load through using CLI arguments
 ## Running

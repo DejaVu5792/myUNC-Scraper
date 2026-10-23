@@ -3,12 +3,13 @@
 import os
 import csv
 import requests
-from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, Page, Browser
 from playwright_stealth import Stealth
 from bs4 import BeautifulSoup
 
-load_dotenv()
+from .config import load_env
+
+load_env()
 
 OES_BASE_URL = "https://oes.unc.edu.ph/OES/Enrollment/Register.aspx"
 def get_flaresolverr_session_info(url: str) -> tuple[list[dict] | None, str | None]:
@@ -427,7 +428,7 @@ def login_oes(page: Page) -> None:
     username = os.getenv("UNC_OES_EMAIL")
     password = os.getenv("UNC_OES_PASSWORD")
     if not username or not password:
-        raise ValueError("UNC_OES_EMAIL and UNC_OES_PASSWORD must be set in .env")
+        raise ValueError("UNC_OES_EMAIL and UNC_OES_PASSWORD must be set in .env or ~/.config/myUNC-Scraper/config.env")
 
     # Diagnostic prints
     try:

@@ -560,6 +560,11 @@ def main():
         help="Print myunc-scraper shell completion scripts (bash and/or fish) to stdout",
     )
     parser.add_argument(
+        "--create-config",
+        action="store_true",
+        help="Create the user config file (~/.config/myUNC-Scraper/config.env) from a template; never overwrites",
+    )
+    parser.add_argument(
         "--headful",
         action="store_true",
         help="Run browser in headful (headed) mode"
@@ -596,6 +601,11 @@ def main():
     )
     argcomplete.autocomplete(parser)
     args = parser.parse_args()
+
+    if args.create_config:
+        from .config import create_config
+        create_config()
+        return
 
     if args.generate_completions:
         from argcomplete import shell_integration

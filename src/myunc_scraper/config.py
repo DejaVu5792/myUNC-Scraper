@@ -1,0 +1,80 @@
+"""Configuration loading for myUNC Scraper.
+
+Settings precedence (highest to lowest):
+1. Environment variables
+2. CLI flags (cli.py writes them into os.environ)
+3. ``.env`` in the current working directory (development)
+4. ``~/.config/myUNC-Scraper/config.env`` (installed tool)
+"""
+
+import os
+from pathlib import Path
+
+from dotenv import dotenv_values
+
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "myUNC-Scraper"
+CONFIG_FILE = CONFIG_DIR / "config.env"
+
+TEMPLATE = """\
+UNC_USERNAME=your_username
+UNC_PASSWORD=your_password
+
+# OES Credentials
+UNC_OES_EMAIL=your_oes_email@example.com
+UNC_OES_PASSWORD=your_oes_password
+
+# NTFY (native)
+NTFY_URL=https://ntfy.example.com
+NTFY_TOPIC=myunc-updates
+# Priority level (1-5, default: 5)
+NOTIFY_PRIORITY=5
+
+# Apprise
+# Comma-separated URLs
+# Examples:
+#   ntfy://ntfy.sh/topic
+#   telegram://bot_token/chat_id
+#   discord://webhook_id/webhook_token
+#   slack://hooks.slack.com/services/xxx/yyy/zzz
+#   custom://example.com/webhook
+APPRISE_URLS=
+
+# FlareSolverr (Optional proxy bypass)
+# FLARESOLVERR_URL=http://localhost:8191/v1
+
+# Sock Puppet Browser (WebSocket proxy for remote Chromium instances)
+USE_PUPPETBROWSER=false
+# PUPPETBROWSER_URL=ws://localhost:3000
+"""
+
+
+def load_env() -> None:
+    """Load settings from env files without overriding the environment.
+
+    Files are applied in precedence order (highest first); existing
+    environment variables (including CLI flags) always win.
+    """
+    for env_file in (Path(".env"), CONFIG_FILE):
+        try:
+            values = dotenv_values(env_file)
+        except Exception:
+            values = {}
+        for key, value in values.items():
+            if value is None:
+                continue
+            os.environ.setdefault(key, value)
+
+
+def create_config() -> bool:
+    """Create the user config file from the built-in template.
+
+    Never overwrites an existing file. Returns True if a file was created.
+    """
+    if CONFIG_FILE.exists():
+        print(f"Config already exists, not overwriting: {CONFIG_FILE}")
+        return False
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(TEMPLATE)
+    print(f"Config template created: {CONFIG_FILE}")
+    print("Edit it to add your credentials / notification URLs.")
+    return True
