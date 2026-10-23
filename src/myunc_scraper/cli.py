@@ -553,6 +553,13 @@ def main():
     ).completer = ChoicesCompleter(["First Semester", "Second Semester", "Summer", "1st Semester", "2nd Semester"])
 
     parser.add_argument(
+        "--generate-completions",
+        nargs="+",
+        choices=["bash", "fish"],
+        metavar="{bash,fish}",
+        help="Print myunc-scraper shell completion scripts (bash and/or fish) to stdout",
+    )
+    parser.add_argument(
         "--headful",
         action="store_true",
         help="Run browser in headful (headed) mode"
@@ -589,6 +596,12 @@ def main():
     )
     argcomplete.autocomplete(parser)
     args = parser.parse_args()
+
+    if args.generate_completions:
+        from argcomplete import shell_integration
+        for shell in args.generate_completions:
+            sys.stdout.write(shell_integration.shellcode(["myunc-scraper"], shell=shell))
+        return
 
     if args.headful:
         os.environ["HEADLESS"] = "false"

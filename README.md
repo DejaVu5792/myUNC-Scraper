@@ -20,6 +20,17 @@ Chromium browser for you (answer `y`), or you can install it manually:
 ```bash
 playwright install chromium
 ```
+### Shell completions (recommended)
+```bash
+# Bash
+mkdir -p ~/.local/share/bash-completion/completions
+myunc-scraper --generate-completions bash > ~/.local/share/bash-completion/completions/myunc-scraper
+
+# Fish
+mkdir -p ~/.config/fish/completions
+myunc-scraper --generate-completions fish > ~/.config/fish/completions/myunc-scraper.fish
+```
+Restart your shell (or `source` the completion file) afterward.
 ### Development setup
 - Setup dependencies
 ```bash
