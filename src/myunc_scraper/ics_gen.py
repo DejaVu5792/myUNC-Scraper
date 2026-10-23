@@ -6,6 +6,8 @@ from bs4 import BeautifulSoup
 import icalendar
 from icalendar import Calendar, Event, vRecur
 
+from .config import EXPORT_DIR
+
 DAY_MAP = {
     "M": "MO",
     "T": "TU",
@@ -369,7 +371,9 @@ def find_next_weekday(start_date: date, weekday_code: str) -> date:
     days_ahead = (target - current) % 7
     return start_date + timedelta(days=days_ahead)
 
-def generate_ics(html: str, output_path: str = "data/schedule.ics") -> str:
+def generate_ics(html: str, output_path: str = None) -> str:
+    if output_path is None:
+        output_path = str(EXPORT_DIR / "schedule.ics")
     """Generate an ICS file from schedule HTML. Returns path to generated file."""
     import os
     if os.path.dirname(output_path):

@@ -5,6 +5,8 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
+from .config import AVAILABLE_SUBJECTS_CSV, BLOCKS_DIR
+
 # Hardcoded alias map to resolve curriculum/OES naming differences
 ALIASES = {
     'computer programming 1': ['fundamentals of programming', 'computer programming 1'],
@@ -165,7 +167,11 @@ def get_prospectus_periods(prospectus_path="prospectus/it_prospectus.csv"):
         return (yr_val, sem_val)
     return sorted(pairs, key=sort_key)
 
-def generate_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path="data/available_subjects.csv", output_dir="data/BlockSchedules"):
+def generate_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path=None, output_dir=None):
+    if avail_path is None:
+        avail_path = str(AVAILABLE_SUBJECTS_CSV)
+    if output_dir is None:
+        output_dir = str(BLOCKS_DIR)
     if not os.path.exists(avail_path):
         print(f"Error: {avail_path} does not exist. Please export OES available subjects to CSV first.")
         return False
@@ -344,7 +350,11 @@ def generate_schedules_for_period(year_level, semester, prospectus_path="prospec
     return True
 
 
-def generate_ics_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path="data/available_subjects.csv", output_dir="data/BlockSchedules"):
+def generate_ics_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path=None, output_dir=None):
+    if avail_path is None:
+        avail_path = str(AVAILABLE_SUBJECTS_CSV)
+    if output_dir is None:
+        output_dir = str(BLOCKS_DIR)
     if not os.path.exists(avail_path):
         print(f"Error: {avail_path} does not exist. Please export OES available subjects to CSV first.")
         return False

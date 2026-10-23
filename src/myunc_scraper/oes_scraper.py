@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, Page, Browser
 from playwright_stealth import Stealth
 from bs4 import BeautifulSoup
 
-from .config import load_env
+from .config import load_env, CHROME_PROFILE_DIR, AVAILABLE_SUBJECTS_CSV
 
 load_env()
 
@@ -75,8 +75,8 @@ class StealthBrowserSession:
         self.target_url = target_url
         self.proc = None
         self.browser = None
-        # Set a persistent user data directory in the workspace
-        self.user_data_dir = os.path.join(os.getcwd(), "data/chrome-profile")
+        # Set a persistent user data directory (state dir, not exports)
+        self.user_data_dir = str(CHROME_PROFILE_DIR)
         
     def __enter__(self):
         os.makedirs(self.user_data_dir, exist_ok=True)
@@ -903,7 +903,9 @@ def scrape_oes_available_subjects(departments: list[str] = None) -> list[dict]:
             login_oes(page)
             return get_available_subjects(page, departments=departments)
 
-def export_available_subjects_to_csv(subjects: list[dict], output_path: str = "data/available_subjects.csv") -> str:
+def export_available_subjects_to_csv(subjects: list[dict], output_path: str = None) -> str:
+    if output_path is None:
+        output_path = str(AVAILABLE_SUBJECTS_CSV)
     if not subjects:
         print("No available subjects to export.")
         return ""

@@ -33,6 +33,7 @@ from .notify import send_notification
 from . import block_sched_gen
 from .subject_tracker import track_subjects_for_period
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
+from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV
 import inquirer
 from inquirer.themes import BlueComposure
 
@@ -147,7 +148,7 @@ def generate_schedule():
 def generate_oes_schedule():
     print("Scraping OES Enrolled Subjects...")
     html = scrape_oes_enrolled_schedule()
-    path = generate_ics(html, "data/oes_schedule.ics")
+    path = generate_ics(html, str(EXPORT_DIR / "oes_schedule.ics"))
     if path:
         print(f"Done. OES Schedule saved to: {path}")
     else:
@@ -167,7 +168,7 @@ def generate_oes_available_subjects(departments: list[str] = None):
 def select_printout_file() -> str:
     """Helper to select a printout PDF or TXT file from data/ or enter a path."""
     import os
-    data_dir = Path("data")
+    data_dir = EXPORT_DIR
     files = []
     if data_dir.exists():
         files = sorted(list(data_dir.glob("*.pdf")) + list(data_dir.glob("*.txt")))
@@ -228,8 +229,8 @@ def generate_schedule_from_printout(file_path: str = None):
             if not name_clean:
                 name_clean = "schedule"
         
-        png_path = f"data/{name_clean}.png"
-        ics_path = f"data/{name_clean}.ics"
+        png_path = str(EXPORT_DIR / f"{name_clean}.png")
+        ics_path = str(EXPORT_DIR / f"{name_clean}.ics")
         
         png_res = generate_png_schedule(parsed, png_path)
         ics_res = generate_ics_schedule(parsed, ics_path)
@@ -315,9 +316,9 @@ def generate_oes_block_schedules(prospectus_path: str = None, year_level: str = 
         year_level, semester = period
         
     try:
-        success = block_sched_gen.generate_schedules_for_period(year_level, semester, prospectus_path, "data/available_subjects.csv")
+        success = block_sched_gen.generate_schedules_for_period(year_level, semester, prospectus_path)
         if success:
-            print(f"Done. Schedules generated in 'data/BlockSchedules/' folder.")
+            print(f"Done. Schedules generated in '{BLOCKS_DIR}' folder.")
         else:
             print("Could not generate block schedules.")
     except Exception as e:
@@ -333,9 +334,9 @@ def generate_oes_block_schedules_ics(prospectus_path: str = None, year_level: st
         year_level, semester = period
         
     try:
-        success = block_sched_gen.generate_ics_schedules_for_period(year_level, semester, prospectus_path, "data/available_subjects.csv")
+        success = block_sched_gen.generate_ics_schedules_for_period(year_level, semester, prospectus_path)
         if success:
-            print(f"Done. ICS schedules generated in 'data/BlockSchedules/' folder.")
+            print(f"Done. ICS schedules generated in '{BLOCKS_DIR}' folder.")
         else:
             print("Could not generate block schedules ICS.")
     except Exception as e:
@@ -350,7 +351,7 @@ def run_subject_tracker(prospectus_path: str = None, year_level: str = None, sem
         year_level, semester = period
         
     try:
-        success = track_subjects_for_period(year_level, semester, prospectus_path, "data/available_subjects.csv")
+        success = track_subjects_for_period(year_level, semester, prospectus_path)
         if success:
             print(f"Done. Subject tracking report generated.")
         else:
@@ -486,7 +487,7 @@ def depts_completer(prefix, **kwargs):
     matches = [base + d for d in depts if d.lower().startswith(current_word.lower())]
     return matches
 
-LAST_CHOICE_FILE = Path("data") / "update_checks" / "last_choice.txt"
+LAST_CHOICE_FILE = UPDATE_CHECKS_DIR / "last_choice.txt"
 
 def get_last_choice() -> str:
     try:

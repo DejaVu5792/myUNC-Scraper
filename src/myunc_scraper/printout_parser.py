@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 
 from .ics_gen import get_semester_dates, parse_time, find_next_weekday
 from .block_sched_gen import split_days, time_to_hours
+from .config import EXPORT_DIR
 from icalendar import Calendar, Event, vRecur
 
 def extract_text_from_pdf(pdf_path: str) -> str:
@@ -192,7 +193,9 @@ def parse_printout(file_path: str) -> dict:
         "subjects": subject_entries
     }
 
-def generate_png_schedule(parsed_data: dict, output_path: str = "data/schedule.png") -> str:
+def generate_png_schedule(parsed_data: dict, output_path: str = None) -> str:
+    if output_path is None:
+        output_path = str(EXPORT_DIR / "schedule.png")
     """Generate a weekly grid PNG schedule from parsed data using matplotlib."""
     metadata = parsed_data["metadata"]
     subjects = parsed_data["subjects"]
@@ -347,7 +350,9 @@ def generate_png_schedule(parsed_data: dict, output_path: str = "data/schedule.p
     print(f"Schedule PNG generated successfully at: {output_path}")
     return output_path
 
-def generate_ics_schedule(parsed_data: dict, output_path: str = "data/schedule.ics") -> str:
+def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
+    if output_path is None:
+        output_path = str(EXPORT_DIR / "schedule.ics")
     """Generate an ICS file from parsed data."""
     metadata = parsed_data["metadata"]
     subjects = parsed_data["subjects"]

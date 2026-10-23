@@ -6,7 +6,9 @@ import difflib
 from pathlib import Path
 from bs4 import BeautifulSoup
 
-DATA_DIR = Path("data") / "update_checks"
+from .config import UPDATE_CHECKS_DIR
+
+DATA_DIR = UPDATE_CHECKS_DIR  # ~/.config/myUNC-Scraper/data/update_checks in tool mode
 
 
 def extract_grades_by_semester(html: str) -> dict:

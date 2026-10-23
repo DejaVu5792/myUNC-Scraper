@@ -4,8 +4,13 @@ import json
 from .block_sched_gen import titles_match, normalize_year, normalize_semester
 from .notify import send_notification
 from .change_detect import get_stored_content, store_content
+from .config import load_env, AVAILABLE_SUBJECTS_CSV
 
-def track_subjects_for_period(year_level, semester, prospectus_path, avail_path="data/available_subjects.csv"):
+load_env()
+
+def track_subjects_for_period(year_level, semester, prospectus_path, avail_path=None):
+    if avail_path is None:
+        avail_path = str(AVAILABLE_SUBJECTS_CSV)
     if not os.path.exists(avail_path):
         print(f"Error: {avail_path} does not exist. Please export OES available subjects to CSV first.")
         return False

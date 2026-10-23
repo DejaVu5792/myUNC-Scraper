@@ -6,8 +6,9 @@ import pandas as pd
 import inquirer
 from inquirer.themes import BlueComposure
 from . import block_sched_gen
+from .config import AVAILABLE_SUBJECTS_CSV
 
-AVAIL_PATH = "data/available_subjects.csv"
+AVAIL_PATH = str(AVAILABLE_SUBJECTS_CSV)
 DAY_ORDER = {"M": 0, "T": 1, "W": 2, "TH": 3, "F": 4, "S": 5}
 TIME_RE = re.compile(r'(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)', re.IGNORECASE)
 

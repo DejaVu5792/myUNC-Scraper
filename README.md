@@ -65,5 +65,14 @@ uv run main.py -h     # or: myunc-scraper -h
 uv run main.py --oes-available --depts scis,cas
 ```
 
+## Data locations
+Run mode is detected from the working directory:
+- **Tool mode** (not inside the repo): internal state (Chromium profile, change-detection
+  baselines, `available_subjects.csv` cache) lives in `~/.config/myUNC-Scraper/data/`.
+  Final exports (`schedule.ics`, `oes_schedule.ics`, printout PNG/ICS, and `BlockSchedules/`)
+  are written to the **directory you run the command in**. Prospectus CSVs and printout
+  PDFs are user inputs — pass them via `--prospectus` / `--printout` when not in the repo.
+- **Dev mode** (inside the repo): everything stays in the repo's `data/` directory, as before.
+
 # Disclaimer
 Pure AI Slop, vibe coded, made for personal use.

@@ -5,7 +5,7 @@ import requests
 from playwright.sync_api import sync_playwright, Page, Browser
 from playwright_stealth import Stealth
 
-from .config import load_env
+from .config import load_env, CHROME_PROFILE_DIR
 
 load_env()
 
@@ -73,8 +73,8 @@ class StealthBrowserSession:
         self.target_url = target_url
         self.proc = None
         self.browser = None
-        # Set a persistent user data directory in the workspace
-        self.user_data_dir = os.path.join(os.getcwd(), "data/chrome-profile")
+        # Set a persistent user data directory (state dir, not exports)
+        self.user_data_dir = str(CHROME_PROFILE_DIR)
         
     def __enter__(self):
         os.makedirs(self.user_data_dir, exist_ok=True)

@@ -15,6 +15,29 @@ from dotenv import dotenv_values
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "myUNC-Scraper"
 CONFIG_FILE = CONFIG_DIR / "config.env"
 
+
+def _detect_repo() -> bool:
+    """True when running inside the myUNC-Scraper repository (dev mode)."""
+    cwd = Path.cwd().resolve()
+    for d in (cwd, *cwd.parents):
+        if (d / "pyproject.toml").exists() and (d / "src" / "myunc_scraper").exists():
+            return True
+    return False
+
+
+IN_REPO = _detect_repo()
+
+# Internal state (chrome profile, change-detection baselines, caches).
+# Dev (in-repo): data/ — same layout as before. Tool mode: ~/.config/myUNC-Scraper/data.
+STATE_DIR = Path("data") if IN_REPO else CONFIG_DIR / "data"
+# Final exports (schedule ICS/PNG, BlockSchedules). Dev: data/ (unchanged). Tool mode: current directory.
+EXPORT_DIR = Path("data") if IN_REPO else Path.cwd()
+
+UPDATE_CHECKS_DIR = STATE_DIR / "update_checks"
+CHROME_PROFILE_DIR = STATE_DIR / "chrome-profile"
+AVAILABLE_SUBJECTS_CSV = STATE_DIR / "available_subjects.csv"
+BLOCKS_DIR = EXPORT_DIR / "BlockSchedules"
+
 TEMPLATE = """\
 UNC_USERNAME=your_username
 UNC_PASSWORD=your_password
