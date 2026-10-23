@@ -6,36 +6,77 @@ import argparse
 import argcomplete
 from argcomplete.completers import ChoicesCompleter
 import os
+import subprocess
 import sys
 import traceback
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-
-from scraper import (
+from .scraper import (
     scrape_schedule,
     scrape_transcript,
     scrape_evaluation,
 )
-from oes_scraper import (
+from .oes_scraper import (
     scrape_oes_enrolled_schedule,
     scrape_oes_available_subjects,
     export_available_subjects_to_csv,
 )
-from ics_gen import generate_ics
-from change_detect import (
+from .ics_gen import generate_ics
+from .change_detect import (
     is_first_run,
     has_changed,
     commit_update,
     generate_diff,
     generate_diff_grades,
 )
-from notify import send_notification
-import block_sched_gen
-from subject_tracker import track_subjects_for_period
-from available_subjects_viewer import interactive_viewer as view_available_subjects
+from .notify import send_notification
+from . import block_sched_gen
+from .subject_tracker import track_subjects_for_period
+from .available_subjects_viewer import interactive_viewer as view_available_subjects
 import inquirer
 from inquirer.themes import BlueComposure
+
+
+def _ensure_browser() -> None:
+    """Prompt to install the Playwright chromium browser if it is missing.
+
+    Skipped when USE_PUPPETBROWSER is enabled (the browser is provided
+    externally) or when the browser is already installed.
+    """
+    if os.getenv("USE_PUPPETBROWSER", "false").lower() in ("true", "1", "yes"):
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        print(f"Warning: could not check Playwright browser: {e}")
+        return
+    try:
+        with sync_playwright() as p:
+            executable = p.chromium.executable_path
+        if Path(executable).exists():
+            return
+    except Exception:
+        executable = None
+
+    try:
+        answer = input(
+            "\nPlaywright browser (chromium) is not installed yet.\n"
+            "Download and install it now? [y/N] "
+        ).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = ""
+    if answer not in ("y", "yes"):
+        print("Skipping browser installation. Browser tasks will fail until you run: playwright install chromium")
+        return
+
+    print("Installing Chromium (this may take a minute)...")
+    result = subprocess.run(
+        [sys.executable, "-m", "playwright", "install", "chromium"],
+    )
+    if result.returncode == 0:
+        print("Chromium installed successfully.")
+    else:
+        print(f"Browser installation failed (exit code {result.returncode}). Try manually: playwright install chromium")
 
 
 def check_transcript(force: bool = False):
@@ -176,7 +217,7 @@ def generate_schedule_from_printout(file_path: str = None):
             return
             
     try:
-        from printout_parser import parse_printout, generate_png_schedule, generate_ics_schedule
+        from .printout_parser import parse_printout, generate_png_schedule, generate_ics_schedule
         parsed = parse_printout(file_path)
         
         name_clean = "schedule"
@@ -408,6 +449,8 @@ def execute_with_ui(action, title):
     use_puppetbrowser = os.getenv("USE_PUPPETBROWSER", "false").lower() in ("true", "1", "yes")
     if os.environ.get("HEADLESS") == "false" and is_browser_task and not use_puppetbrowser:
         print_headful_disclaimer()
+    if is_browser_task:
+        _ensure_browser()
     
     try:
         action()
@@ -443,7 +486,7 @@ def depts_completer(prefix, **kwargs):
     matches = [base + d for d in depts if d.lower().startswith(current_word.lower())]
     return matches
 
-LAST_CHOICE_FILE = Path(__file__).parent.parent / "data" / "update_checks" / "last_choice.txt"
+LAST_CHOICE_FILE = Path("data") / "update_checks" / "last_choice.txt"
 
 def get_last_choice() -> str:
     try:
@@ -642,7 +685,10 @@ def main():
 
     # Run selected options
     use_puppetbrowser = os.getenv("USE_PUPPETBROWSER", "false").lower() in ("true", "1", "yes")
-    if os.environ.get("HEADLESS") == "false" and not use_puppetbrowser and any([args.all, args.schedule, args.transcript, args.evaluation, args.oes_schedule, args.oes_available]):
+    runs_browser_task = any([args.all, args.schedule, args.transcript, args.evaluation, args.oes_schedule, args.oes_available])
+    if runs_browser_task:
+        _ensure_browser()
+    if os.environ.get("HEADLESS") == "false" and not use_puppetbrowser and runs_browser_task:
         print_headful_disclaimer()
 
     depts_list = None

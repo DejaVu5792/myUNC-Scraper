@@ -1,9 +1,9 @@
 import os
 import pandas as pd
 import json
-from block_sched_gen import titles_match, normalize_year, normalize_semester
-from notify import send_notification
-from change_detect import get_stored_content, store_content
+from .block_sched_gen import titles_match, normalize_year, normalize_semester
+from .notify import send_notification
+from .change_detect import get_stored_content, store_content
 
 def track_subjects_for_period(year_level, semester, prospectus_path, avail_path="data/available_subjects.csv"):
     if not os.path.exists(avail_path):

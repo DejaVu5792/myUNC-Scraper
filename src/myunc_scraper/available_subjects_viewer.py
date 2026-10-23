@@ -5,7 +5,7 @@ from collections import defaultdict
 import pandas as pd
 import inquirer
 from inquirer.themes import BlueComposure
-import block_sched_gen
+from . import block_sched_gen
 
 AVAIL_PATH = "data/available_subjects.csv"
 DAY_ORDER = {"M": 0, "T": 1, "W": 2, "TH": 3, "F": 4, "S": 5}

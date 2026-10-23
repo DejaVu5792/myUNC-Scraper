@@ -11,6 +11,16 @@ Quick tools for UNC's web portal and OES using CLI or TUI interface.
     
 # How to use
 ## Setup
+### As an installed CLI tool
+```bash
+uv tool install "myunc-scraper @ git+https://github.com/DejaVu5792/myUNC-Scraper.git"
+```
+On first browser run, the tool offers to download the Playwright
+Chromium browser for you (answer `y`), or you can install it manually:
+```bash
+playwright install chromium
+```
+### Development setup
 - Setup dependencies
 ```bash
 uv sync
@@ -21,11 +31,11 @@ cp .env.example .env
 ## Running
 - For TUI
 ```bash
-uv run main.py
+uv run main.py        # or: myunc-scraper
 ```
 - For args, see help for info
 ```bash
-uv run main.py -h
+uv run main.py -h     # or: myunc-scraper -h
 ```
 - For OES Available Subjects scan (specific departments)
 ```bash

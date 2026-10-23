@@ -6,7 +6,7 @@ import difflib
 from pathlib import Path
 from bs4 import BeautifulSoup
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "update_checks"
+DATA_DIR = Path("data") / "update_checks"
 
 
 def extract_grades_by_semester(html: str) -> dict:

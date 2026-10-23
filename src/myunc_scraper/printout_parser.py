@@ -10,11 +10,8 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-# Ensure local imports work
-sys.path.insert(0, str(Path(__file__).parent))
-
-from ics_gen import get_semester_dates, parse_time, find_next_weekday
-from block_sched_gen import split_days, time_to_hours
+from .ics_gen import get_semester_dates, parse_time, find_next_weekday
+from .block_sched_gen import split_days, time_to_hours
 from icalendar import Calendar, Event, vRecur
 
 def extract_text_from_pdf(pdf_path: str) -> str:

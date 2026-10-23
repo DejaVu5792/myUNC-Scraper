@@ -1,18 +1,5 @@
-# Install both the CLI and all completions
-install: install-cli install-completions
-
-# Install the CLI binary globally via uv
-install-cli:
-    #!/usr/bin/env bash
-    echo "This will install the 'myunc-scraper' binary globally using 'uv tool install'."
-    read -p "Proceed? [y/N] " ans
-    if [[ "$ans" =~ ^[Yy]$ ]]; then
-        echo "Installing myunc-scraper CLI..."
-        uv tool install . --force
-        echo "CLI installed. You can now use 'myunc-scraper' from anywhere."
-    else
-        echo "Skipped myunc-scraper CLI installation."
-    fi
+# Install all completions
+install: install-completions
 
 # Install bash completions
 install-completions-bash:

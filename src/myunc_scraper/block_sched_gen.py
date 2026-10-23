@@ -449,7 +449,7 @@ def generate_ics_schedules_for_period(year_level, semester, prospectus_path="pro
     os.makedirs(output_dir, exist_ok=True)
     
     # Import necessary modules from ics_gen or define locally
-    from ics_gen import get_semester_dates, parse_time, find_next_weekday
+    from .ics_gen import get_semester_dates, parse_time, find_next_weekday
     from icalendar import Calendar, Event, vRecur
     
     # Use current year for dates (matching the default logic of ics_gen.py)
