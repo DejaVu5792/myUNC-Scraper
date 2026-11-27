@@ -90,8 +90,12 @@ def split_days(day_str):
     days = []
     i = 0
     while i < len(day_str):
-        if i + 1 < len(day_str) and day_str[i:i+2].upper() == 'TH':
+        pair = day_str[i:i+2].upper()
+        if i + 1 < len(day_str) and pair == 'TH':
             days.append('TH')
+            i += 2
+        elif i + 1 < len(day_str) and pair in ('SN', 'SU'):
+            days.append('SN')
             i += 2
         elif day_str[i].upper() in ['M', 'T', 'W', 'F', 'S']:
             days.append(day_str[i].upper())
@@ -138,6 +142,195 @@ def get_block_name(course_no):
     prog = prog_map.get(prog_char, "UNKNOWN")
     return f"{prog} {block_letter}"
 
+DAY_NAMES = {
+    'M': 'Monday',
+    'T': 'Tuesday',
+    'W': 'Wednesday',
+    'TH': 'Thursday',
+    'F': 'Friday',
+    'S': 'Saturday',
+    'SN': 'Sunday',
+}
+
+
+def parse_subject_position(course_no) -> tuple[int, int] | None:
+    """Return the (year level, semester) encoded in an OES course code.
+
+    Convention: ``<program letters><year><semester><arbitrary...>``.
+    Examples: ``BCS221L`` -> (2, 2), ``BCS214L`` -> (2, 1), ``MATH111g`` -> (1, 1).
+
+    The third character is arbitrary, but it must exist for the code to be
+    considered position-bearing. Codes whose second digit is not 1 or 2 (for
+    example summer codes ending in 0, which differ per program) return ``None``
+    so callers fall back to prospectus title matching.
+    """
+    match = re.match(r'^[A-Za-z]+(\d)(\d)(\d+)', str(course_no).strip())
+    if not match:
+        return None
+
+    year = int(match.group(1))
+    semester = int(match.group(2))
+    if year < 1 or semester not in (1, 2):
+        return None
+    return year, semester
+
+
+def get_allowed_prefixes(prospectus_path: str) -> list[str]:
+    """Return the block prefixes (BIT, BCS, EE, ...) a prospectus applies to."""
+    filename = os.path.basename(prospectus_path).lower()
+    if "ee_" in filename or "ee." in filename:
+        return ["EE"]
+    if "it_" in filename or "it." in filename:
+        return ["BIT", "BCS", "ACT"]
+    if "ece_" in filename or "ece." in filename:
+        return ["ECE"]
+    if "ce_" in filename or "ce." in filename:
+        return ["CE"]
+    if "cpe_" in filename or "cpe." in filename:
+        return ["CpE"]
+    if "me_" in filename or "me." in filename:
+        return ["ME"]
+    if "arch_" in filename or "arch." in filename:
+        return ["ARCH"]
+    if "bsid_" in filename or "bsid." in filename or "id_" in filename or "id." in filename:
+        return ["BSID"]
+
+    name_part = filename.split('_')[0].split('.')[0].upper()
+    if name_part == "IT":
+        return ["BIT", "BCS", "ACT"]
+    if name_part == "CPE":
+        return ["CpE"]
+    if name_part == "AR":
+        return ["ARCH"]
+    if name_part == "ID":
+        return ["BSID"]
+    return [name_part]
+
+
+def _dedupe_slots(df: pd.DataFrame) -> pd.DataFrame:
+    """Merge duplicate rows (same block/course/day/time), combining rooms/teachers."""
+    if df.empty:
+        return df
+
+    group_cols = ['block', 'course_no', 'title', 'day', 'start', 'end', 'start_hours', 'end_hours']
+    merged = []
+    for key, group in df.groupby(group_cols, sort=False, dropna=False):
+        record = dict(zip(group_cols, key))
+        record['code'] = group['code'].iloc[0]
+        record['room'] = ", ".join(sorted({str(v).strip() for v in group['room'] if str(v).strip()}))
+        record['teacher'] = ", ".join(sorted({str(v).strip() for v in group['teacher'] if str(v).strip()}))
+        merged.append(record)
+    return pd.DataFrame(merged)
+
+
+def _warn_overlaps(df: pd.DataFrame) -> None:
+    """Print a warning for genuinely overlapping subjects in the same block/day."""
+    if df.empty:
+        return
+
+    for (block, day), group in df.groupby(['block', 'day'], sort=False):
+        slots = group.sort_values('start_hours').to_dict('records')
+        for index, first in enumerate(slots):
+            for second in slots[index + 1:]:
+                if second['start_hours'] >= first['end_hours']:
+                    break
+                print(
+                    f"Warning: overlapping subjects in {block} on {DAY_NAMES.get(day, day)}: "
+                    f"{first['course_no']} ({first['start']}-{first['end']}, {first['room'] or 'no room'}) "
+                    f"vs {second['course_no']} ({second['start']}-{second['end']}, {second['room'] or 'no room'})"
+                )
+
+
+def _build_schedule_dataframe(prop_df, avail_df, year_level, semester, prospectus_path):
+    """Select and parse OES subjects for a block schedule period.
+
+    A course code follows ``<program letters><year><semester><arbitrary>``
+    (e.g. ``BCS221L`` -> year 2 / semester 2). When the code encodes a
+    position, that position decides whether the subject belongs to the
+    period; the subject must also belong to the program or appear in the
+    prospectus. Codes without a usable position (``GEC-EM``, ``PATHFIT1``,
+    summer codes ending in 0) fall back to prospectus title matching.
+    """
+    period_prop = prop_df[
+        (prop_df['year level'].apply(normalize_year) == normalize_year(year_level)) &
+        (prop_df['semester'].apply(normalize_semester) == normalize_semester(semester))
+    ]
+    prop_descriptions = period_prop['subject description'].tolist()
+    target_position = (normalize_year(year_level), normalize_semester(semester))
+    allowed_prefixes = get_allowed_prefixes(prospectus_path)
+
+    print(f"\nMatching available subjects for {year_level} - {semester}...")
+
+    matched_rows = []
+    for _, row in avail_df.iterrows():
+        block = get_block_name(row['course_no'])
+        if "UNKNOWN" in block.upper():
+            continue
+        if allowed_prefixes and not any(block.upper().startswith(prefix.upper()) for prefix in allowed_prefixes):
+            continue
+
+        base_code = str(row['course_no']).split('-')[0].upper()
+        belongs_to_program = any(base_code.startswith(prefix.upper()) for prefix in allowed_prefixes)
+        title_matches_prospectus = any(titles_match(desc, row['title']) for desc in prop_descriptions)
+
+        position = parse_subject_position(row['course_no'])
+        if position is not None:
+            # The code encodes the year/semester, so trust it. This keeps
+            # first-semester subjects (e.g. BCS214L) out of second-semester blocks.
+            if position != target_position:
+                continue
+            # Guard against sections from other colleges whose block letter
+            # happens to map to this program: only accept the program's own
+            # courses or subjects listed in the prospectus.
+            if not (belongs_to_program or title_matches_prospectus):
+                continue
+            matched_rows.append(row)
+        elif title_matches_prospectus:
+            matched_rows.append(row)
+
+    if not matched_rows:
+        print("No matching subjects found in available subjects for the selected period.")
+        return None
+
+    matched_df = pd.DataFrame(matched_rows)
+    schedule = []
+    time_regex = r'(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)'
+
+    for _, row in matched_df.iterrows():
+        sched_text = str(row['schedule']).strip()
+        time_match = re.search(time_regex, sched_text, re.IGNORECASE)
+        if not time_match:
+            continue
+        start_t, end_t = time_match.groups()
+
+        time_str = sched_text[time_match.start():time_match.end()]
+        time_idx = sched_text.find(time_str)
+        day_str = sched_text[time_idx + len(time_str):].strip()
+
+        for day in split_days(day_str):
+            schedule.append({
+                'code': row['code'],
+                'course_no': row['course_no'],
+                'block': get_block_name(row['course_no']),
+                'title': row['title'],
+                'day': day,
+                'start': start_t,
+                'end': end_t,
+                'room': row['room'] if pd.notna(row['room']) else "",
+                'teacher': row['teacher'] if pd.notna(row['teacher']) else "",
+                'start_hours': time_to_hours(start_t),
+                'end_hours': time_to_hours(end_t)
+            })
+
+    if not schedule:
+        print("No valid schedule slots parsed from matching subjects.")
+        return None
+
+    df = _dedupe_slots(pd.DataFrame(schedule))
+    _warn_overlaps(df)
+    return df
+
+
 def get_prospectus_periods(prospectus_path=DEFAULT_PROSPECTUS):
     if not os.path.exists(prospectus_path):
         return []
@@ -181,95 +374,8 @@ def generate_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_
     prop_df = pd.read_csv(prospectus_path)
     avail_df = pd.read_csv(avail_path)
     
-    period_prop = prop_df[
-        (prop_df['year level'].apply(normalize_year) == normalize_year(year_level)) & 
-        (prop_df['semester'].apply(normalize_semester) == normalize_semester(semester))
-    ]
-    prop_descriptions = period_prop['subject description'].tolist()
-    
-    print(f"\nMatching available subjects for {year_level} - {semester}...")
-    
-    matched_rows = []
-    for idx, row in avail_df.iterrows():
-        title = row['title']
-        for desc in prop_descriptions:
-            if titles_match(desc, title):
-                matched_rows.append(row)
-                break
-                
-    if not matched_rows:
-        print("No matching subjects found in available subjects for the selected period.")
-        return False
-        
-    matched_df = pd.DataFrame(matched_rows)
-    schedule = []
-    time_regex = r'(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)'
-    
-    for idx, row in matched_df.iterrows():
-        sched_text = str(row['schedule']).strip()
-        time_match = re.search(time_regex, sched_text, re.IGNORECASE)
-        if not time_match:
-            continue
-        start_t, end_t = time_match.groups()
-        
-        time_str = sched_text[time_match.start():time_match.end()]
-        time_idx = sched_text.find(time_str)
-        day_str = sched_text[time_idx + len(time_str):].strip()
-        
-        days = split_days(day_str)
-        block = get_block_name(row['course_no'])
-        
-        for day in days:
-            schedule.append({
-                'code': row['course_no'],
-                'block': block,
-                'title': row['title'],
-                'day': day,
-                'start': start_t,
-                'end': end_t,
-                'room': row['room'] if pd.notna(row['room']) else "",
-                'start_hours': time_to_hours(start_t),
-                'end_hours': time_to_hours(end_t)
-            })
-            
-    if not schedule:
-        print("No valid schedule slots parsed from matching subjects.")
-        return False
-        
-    df = pd.DataFrame(schedule)
-    df = df[~df['block'].str.upper().str.contains("UNKNOWN")]
-    
-    # Filter by prospectus program prefix to sort out unrelated blocks/courses
-    filename = os.path.basename(prospectus_path).lower()
-    allowed_prefixes = []
-    if "ee_" in filename or "ee." in filename:
-        allowed_prefixes = ["EE"]
-    elif "it_" in filename or "it." in filename:
-        allowed_prefixes = ["BIT", "BCS", "ACT"]
-    elif "ce_" in filename or "ce." in filename:
-        allowed_prefixes = ["CE"]
-    elif "cpe_" in filename or "cpe." in filename:
-        allowed_prefixes = ["CpE"]
-    elif "me_" in filename or "me." in filename:
-        allowed_prefixes = ["ME"]
-    elif "arch_" in filename or "arch." in filename:
-        allowed_prefixes = ["ARCH"]
-    elif "bsid_" in filename or "bsid." in filename:
-        allowed_prefixes = ["BSID"]
-    else:
-        name_part = filename.split('_')[0].split('.')[0].upper()
-        if name_part == "IT":
-            allowed_prefixes = ["BIT", "BCS", "ACT"]
-        elif name_part == "CPE":
-            allowed_prefixes = ["CpE"]
-        else:
-            allowed_prefixes = [name_part]
-
-    if allowed_prefixes:
-        df = df[df['block'].apply(lambda b: any(b.upper().startswith(prefix.upper()) for prefix in allowed_prefixes))]
-        
-    if df.empty:
-        print("No valid non-UNKNOWN schedule slots parsed from matching subjects.")
+    df = _build_schedule_dataframe(prop_df, avail_df, year_level, semester, prospectus_path)
+    if df is None or df.empty:
         return False
     
     courses = df['title'].unique()
@@ -278,6 +384,10 @@ def generate_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_
     
     day_map = {'M': 0, 'T': 1, 'W': 2, 'TH': 3, 'F': 4, 'S': 5}
     day_labels = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    if 'SN' in set(df['day']):
+        day_map['SN'] = 6
+        day_labels.append('Sunday')
+    num_days = len(day_labels)
     
     blocks = sorted(df['block'].unique())
     
@@ -285,16 +395,16 @@ def generate_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_
     
     def plot_schedule_on_axis(ax, block_name, block_df):
         ax.set_title(f"WEEKLY SCHEDULE — {block_name} ({year_level} — {semester})", fontsize=14, fontweight='bold', pad=15, color='#1D3557')
-        ax.set_xlim(-0.5, 5.5)
+        ax.set_xlim(-0.5, num_days - 0.5)
         ax.set_ylim(21.5, 7.5)
-        ax.set_xticks(range(6))
+        ax.set_xticks(range(num_days))
         ax.set_xticklabels(day_labels, fontsize=11, fontweight='bold')
         
         hours = np.arange(8, 22, 1)
         ax.set_yticks(hours)
         ax.set_yticklabels([datetime.time(int(h)).strftime("%I:%M %p") for h in hours], fontsize=10)
         
-        for x in range(5):
+        for x in range(num_days - 1):
             ax.axvline(x + 0.5, color='#E5E5E5', linestyle='-', linewidth=1)
         ax.grid(axis='y', linestyle=':', color='#CCCCCC', alpha=0.7)
         
@@ -321,7 +431,7 @@ def generate_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_
                 lines_list.append(curr_line.strip())
             formatted_title = "\n".join(lines_list)
             
-            label = f"{row['code'].split('-')[0]}\n{formatted_title}\nRoom: {row['room']}\n({row['start']}-{row['end']})"
+            label = f"{row['course_no'].split('-')[0]}\n{formatted_title}\nRoom: {row['room']}\n({row['start']}-{row['end']})"
             duration = end - start
             font_size = 7.0 if duration <= 1.5 else 8.5
             
@@ -363,98 +473,9 @@ def generate_ics_schedules_for_period(year_level, semester, prospectus_path=DEFA
         
     prop_df = pd.read_csv(prospectus_path)
     avail_df = pd.read_csv(avail_path)
-    
-    period_prop = prop_df[
-        (prop_df['year level'].apply(normalize_year) == normalize_year(year_level)) & 
-        (prop_df['semester'].apply(normalize_semester) == normalize_semester(semester))
-    ]
-    prop_descriptions = period_prop['subject description'].tolist()
-    
-    print(f"\nMatching available subjects for {year_level} - {semester}...")
-    
-    matched_rows = []
-    for idx, row in avail_df.iterrows():
-        title = row['title']
-        for desc in prop_descriptions:
-            if titles_match(desc, title):
-                matched_rows.append(row)
-                break
-                
-    if not matched_rows:
-        print("No matching subjects found in available subjects for the selected period.")
-        return False
-        
-    matched_df = pd.DataFrame(matched_rows)
-    schedule = []
-    time_regex = r'(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)'
-    
-    for idx, row in matched_df.iterrows():
-        sched_text = str(row['schedule']).strip()
-        time_match = re.search(time_regex, sched_text, re.IGNORECASE)
-        if not time_match:
-            continue
-        start_t, end_t = time_match.groups()
-        
-        time_str = sched_text[time_match.start():time_match.end()]
-        time_idx = sched_text.find(time_str)
-        day_str = sched_text[time_idx + len(time_str):].strip()
-        
-        days = split_days(day_str)
-        block = get_block_name(row['course_no'])
-        
-        for day in days:
-            schedule.append({
-                'code': row['code'],
-                'course_no': row['course_no'],
-                'block': block,
-                'title': row['title'],
-                'day': day,
-                'start': start_t,
-                'end': end_t,
-                'room': row['room'] if pd.notna(row['room']) else "",
-                'teacher': row['teacher'] if pd.notna(row['teacher']) else "",
-                'start_hours': time_to_hours(start_t),
-                'end_hours': time_to_hours(end_t)
-            })
-            
-    if not schedule:
-        print("No valid schedule slots parsed from matching subjects.")
-        return False
-        
-    df = pd.DataFrame(schedule)
-    df = df[~df['block'].str.upper().str.contains("UNKNOWN")]
-    
-    # Filter by prospectus program prefix to sort out unrelated blocks/courses
-    filename = os.path.basename(prospectus_path).lower()
-    allowed_prefixes = []
-    if "ee_" in filename or "ee." in filename:
-        allowed_prefixes = ["EE"]
-    elif "it_" in filename or "it." in filename:
-        allowed_prefixes = ["BIT", "BCS", "ACT"]
-    elif "ce_" in filename or "ce." in filename:
-        allowed_prefixes = ["CE"]
-    elif "cpe_" in filename or "cpe." in filename:
-        allowed_prefixes = ["CpE"]
-    elif "me_" in filename or "me." in filename:
-        allowed_prefixes = ["ME"]
-    elif "arch_" in filename or "arch." in filename:
-        allowed_prefixes = ["ARCH"]
-    elif "bsid_" in filename or "bsid." in filename:
-        allowed_prefixes = ["BSID"]
-    else:
-        name_part = filename.split('_')[0].split('.')[0].upper()
-        if name_part == "IT":
-            allowed_prefixes = ["BIT", "BCS", "ACT"]
-        elif name_part == "CPE":
-            allowed_prefixes = ["CpE"]
-        else:
-            allowed_prefixes = [name_part]
 
-    if allowed_prefixes:
-        df = df[df['block'].apply(lambda b: any(b.upper().startswith(prefix.upper()) for prefix in allowed_prefixes))]
-        
-    if df.empty:
-        print("No valid non-UNKNOWN schedule slots parsed from matching subjects.")
+    df = _build_schedule_dataframe(prop_df, avail_df, year_level, semester, prospectus_path)
+    if df is None or df.empty:
         return False
     blocks = sorted(df['block'].unique())
     
@@ -475,7 +496,8 @@ def generate_ics_schedules_for_period(year_level, semester, prospectus_path=DEFA
         'W': 'WE',
         'TH': 'TH',
         'F': 'FR',
-        'S': 'SA'
+        'S': 'SA',
+        'SN': 'SU'
     }
     
     for block in blocks:
