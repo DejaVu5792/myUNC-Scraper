@@ -6,7 +6,7 @@ import pandas as pd
 import inquirer
 from inquirer.themes import BlueComposure
 from . import block_sched_gen
-from .config import AVAILABLE_SUBJECTS_CSV
+from .config import AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
 
 AVAIL_PATH = str(AVAILABLE_SUBJECTS_CSV)
 DAY_ORDER = {"M": 0, "T": 1, "W": 2, "TH": 3, "F": 4, "S": 5}
@@ -56,14 +56,16 @@ def parse_schedule_cell(sched_str, entry_row=None):
 
 
 def select_prospectus_and_period():
-    prospectus_dir = Path("prospectus")
+    prospectus_dir = PROSPECTUS_DIR
     if not prospectus_dir.exists():
         print(f"Directory '{prospectus_dir}' does not exist.")
+        print("Run 'myunc-scraper --download-prospectus' to fetch the prospectus CSVs from the project repository.")
         return None, None
 
     csv_files = sorted(list(prospectus_dir.glob("*.csv")))
     if not csv_files:
         print(f"No prospectus CSV files found in '{prospectus_dir}'.")
+        print("Run 'myunc-scraper --download-prospectus' to fetch the prospectus CSVs from the project repository.")
         return None, None
 
     choices = [(f"{f.stem.replace('_', ' ').title()} ({f.name})", str(f)) for f in csv_files]

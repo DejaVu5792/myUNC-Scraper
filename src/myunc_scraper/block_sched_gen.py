@@ -5,7 +5,9 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-from .config import AVAILABLE_SUBJECTS_CSV, BLOCKS_DIR
+from .config import AVAILABLE_SUBJECTS_CSV, BLOCKS_DIR, PROSPECTUS_DIR
+
+DEFAULT_PROSPECTUS = str(PROSPECTUS_DIR / "it_prospectus.csv")
 
 # Hardcoded alias map to resolve curriculum/OES naming differences
 ALIASES = {
@@ -136,7 +138,7 @@ def get_block_name(course_no):
     prog = prog_map.get(prog_char, "UNKNOWN")
     return f"{prog} {block_letter}"
 
-def get_prospectus_periods(prospectus_path="prospectus/it_prospectus.csv"):
+def get_prospectus_periods(prospectus_path=DEFAULT_PROSPECTUS):
     if not os.path.exists(prospectus_path):
         return []
     df = pd.read_csv(prospectus_path)
@@ -167,7 +169,7 @@ def get_prospectus_periods(prospectus_path="prospectus/it_prospectus.csv"):
         return (yr_val, sem_val)
     return sorted(pairs, key=sort_key)
 
-def generate_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path=None, output_dir=None):
+def generate_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_PROSPECTUS, avail_path=None, output_dir=None):
     if avail_path is None:
         avail_path = str(AVAILABLE_SUBJECTS_CSV)
     if output_dir is None:
@@ -350,7 +352,7 @@ def generate_schedules_for_period(year_level, semester, prospectus_path="prospec
     return True
 
 
-def generate_ics_schedules_for_period(year_level, semester, prospectus_path="prospectus/it_prospectus.csv", avail_path=None, output_dir=None):
+def generate_ics_schedules_for_period(year_level, semester, prospectus_path=DEFAULT_PROSPECTUS, avail_path=None, output_dir=None):
     if avail_path is None:
         avail_path = str(AVAILABLE_SUBJECTS_CSV)
     if output_dir is None:

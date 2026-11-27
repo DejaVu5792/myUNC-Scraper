@@ -38,6 +38,11 @@ CHROME_PROFILE_DIR = STATE_DIR / "chrome-profile"
 AVAILABLE_SUBJECTS_CSV = STATE_DIR / "available_subjects.csv"
 BLOCKS_DIR = EXPORT_DIR / "BlockSchedules"
 
+# Prospectus CSVs. Dev (in-repo): the repo's prospectus/ directory.
+# Tool mode: ~/.config/myUNC-Scraper/prospectus (the wheel does not ship them;
+# populate it with `myunc-scraper --download-prospectus`).
+PROSPECTUS_DIR = Path("prospectus") if IN_REPO else CONFIG_DIR / "prospectus"
+
 TEMPLATE = """\
 UNC_USERNAME=your_username
 UNC_PASSWORD=your_password

@@ -33,7 +33,7 @@ from .notify import send_notification
 from . import block_sched_gen
 from .subject_tracker import track_subjects_for_period
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
-from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV
+from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
 import inquirer
 from inquirer.themes import BlueComposure
 
@@ -254,14 +254,16 @@ def select_prospectus_and_period() -> tuple[str, tuple[str, str]]:
     """Helper to select a prospectus file and a period.
     Returns (prospectus_path, (year_level, semester)) or (None, None).
     """
-    prospectus_dir = Path("prospectus")
+    prospectus_dir = PROSPECTUS_DIR
     if not prospectus_dir.exists():
         print(f"Error: Directory '{prospectus_dir}' does not exist.")
+        print("Run 'myunc-scraper --download-prospectus' to fetch the prospectus CSVs from the project repository.")
         return None, None
         
     csv_files = sorted(list(prospectus_dir.glob("*.csv")))
     if not csv_files:
         print(f"Error: No prospectus CSV files found in '{prospectus_dir}'.")
+        print("Run 'myunc-scraper --download-prospectus' to fetch the prospectus CSVs from the project repository.")
         return None, None
         
     choices = [(f"{f.stem.replace('_', ' ').title()} ({f.name})", str(f)) for f in csv_files]
@@ -469,7 +471,7 @@ def execute_with_ui(action, title):
 
 
 def prospectus_completer(prefix, **kwargs):
-    prospectus_dir = Path("prospectus")
+    prospectus_dir = PROSPECTUS_DIR
     if prospectus_dir.exists():
         return [str(p) for p in prospectus_dir.glob("*.csv") if str(p).startswith(prefix)]
     return []
@@ -540,7 +542,7 @@ def main():
     parser.add_argument(
         "--prospectus",
         type=str,
-        help="Path to prospectus CSV file (e.g., prospectus/it_prospectus.csv) to use with block schedule generation"
+        help="Path to prospectus CSV file (defaults to the prospectus directory; use --download-prospectus to fetch them)"
     ).completer = prospectus_completer
     parser.add_argument(
         "--year-level",
@@ -564,6 +566,11 @@ def main():
         "--create-config",
         action="store_true",
         help="Create the user config file (~/.config/myUNC-Scraper/config.env) from a template; never overwrites",
+    )
+    parser.add_argument(
+        "--download-prospectus",
+        action="store_true",
+        help="Download the prospectus CSVs from the project repository into ~/.config/myUNC-Scraper/prospectus",
     )
     parser.add_argument(
         "--headful",
@@ -606,6 +613,11 @@ def main():
     if args.create_config:
         from .config import create_config
         create_config()
+        return
+
+    if args.download_prospectus:
+        from .prospectus import download_prospectus
+        download_prospectus()
         return
 
     if args.generate_completions:

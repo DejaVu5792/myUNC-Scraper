@@ -33,6 +33,11 @@ For development, seed it from the repo template instead:
 mkdir -p ~/.config/myUNC-Scraper
 cp config.env.example ~/.config/myUNC-Scraper/config.env
 ```
+Prospectus CSVs are not shipped in the wheel. Download them from the repository into
+`~/.config/myUNC-Scraper/prospectus/` when you need block schedules or the subject tracker:
+```bash
+myunc-scraper --download-prospectus
+```
 ### Shell completions (recommended)
 ```bash
 # Bash
@@ -70,8 +75,9 @@ Run mode is detected from the working directory:
 - **Tool mode** (not inside the repo): internal state (Chromium profile, change-detection
   baselines, `available_subjects.csv` cache) lives in `~/.config/myUNC-Scraper/data/`.
   Final exports (`schedule.ics`, `oes_schedule.ics`, printout PNG/ICS, and `BlockSchedules/`)
-  are written to the **directory you run the command in**. Prospectus CSVs and printout
-  PDFs are user inputs — pass them via `--prospectus` / `--printout` when not in the repo.
+  are written to the **directory you run the command in**. Prospectus CSVs live in
+  `~/.config/myUNC-Scraper/prospectus/` after `--download-prospectus`; printout PDFs are
+  user inputs — pass them via `--printout` when not in the repo.
 - **Dev mode** (inside the repo): everything stays in the repo's `data/` directory, as before.
 
 # Disclaimer
