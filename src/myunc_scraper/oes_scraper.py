@@ -567,8 +567,109 @@ def parse_available_subjects(html: str) -> list[dict]:
             })
     return subjects
 
+def dismiss_modals(page: Page, timeout: int = 2000) -> bool:
+    """Dismiss any visible Bootstrap modal/backdrop that would intercept clicks.
+
+    OES shows a reminder modal (e.g. #mdlEnrlReminder) on the Request page. It is
+    created with data-backdrop="static", so it never closes on its own and blocks
+    every click on the page underneath.
+    """
+    dismissed = False
+    try:
+        modals = page.locator("div.modal.show, div.modal.in, div[role='dialog'].modal")
+        for i in range(modals.count()):
+            modal = modals.nth(i)
+            try:
+                if not modal.is_visible():
+                    continue
+            except Exception:
+                continue
+
+            print("Visible modal detected, attempting to dismiss it...")
+            for sel in (
+                '[data-dismiss="modal"]',
+                '[data-bs-dismiss="modal"]',
+                'button.close',
+                '.modal-footer button',
+                '.modal-footer input[type="button"]',
+                'button:has-text("OK")',
+                'button:has-text("Ok")',
+                'button:has-text("Close")',
+                'button:has-text("Continue")',
+                'button:has-text("Proceed")',
+                'input[value="OK"]',
+                'input[value="Ok"]',
+                'input[value="Close"]',
+            ):
+                try:
+                    btn = modal.locator(sel).first
+                    if btn.count() > 0 and btn.is_visible():
+                        btn.click(timeout=timeout)
+                        dismissed = True
+                        break
+                except Exception:
+                    continue
+    except Exception as e:
+        print(f"Warning while dismissing modals: {e}")
+
+    # Force-hide anything left (Bootstrap 3/4/5 markup) so the backdrop stops
+    # intercepting pointer events even if the modal has no usable close button.
+    try:
+        forced = page.evaluate(
+            """
+            () => {
+                let changed = false;
+                document.querySelectorAll('.modal.show, .modal.in').forEach((m) => {
+                    if (window.jQuery) { try { window.jQuery(m).modal('hide'); } catch (e) {} }
+                    m.classList.remove('show', 'in');
+                    m.style.display = 'none';
+                    m.setAttribute('aria-hidden', 'true');
+                    changed = true;
+                });
+                document.querySelectorAll('.modal-backdrop').forEach((b) => { b.remove(); changed = true; });
+                if (document.body) {
+                    document.body.classList.remove('modal-open');
+                    document.body.style.overflow = '';
+                    document.body.style.paddingRight = '';
+                }
+                return changed;
+            }
+            """
+        )
+        dismissed = dismissed or bool(forced)
+    except Exception as e:
+        print(f"Warning while force-hiding modals: {e}")
+
+    if dismissed:
+        try:
+            page.wait_for_timeout(300)
+        except Exception:
+            pass
+    return dismissed
+
+
+def safe_click(page: Page, locator, timeout: int = 5000, attempts: int = 3) -> bool:
+    """Click a locator, dismissing any modal that intercepts pointer events first."""
+    for attempt in range(attempts):
+        dismiss_modals(page, timeout=min(timeout, 2000))
+        try:
+            locator.click(timeout=timeout)
+            return True
+        except Exception as e:
+            if attempt == attempts - 1:
+                print(f"Click failed after {attempts} attempts: {e}")
+            else:
+                print(f"Click attempt {attempt + 1} failed ({str(e).splitlines()[0]}), retrying...")
+            try:
+                page.wait_for_timeout(500)
+            except Exception:
+                pass
+    return False
+
+
 def select_take_subject_option(page: Page, timeout: int = 5000) -> bool:
     """Helper to find and select the 'Take Subject' or 'Request' option in the radio list."""
+    dismiss_modals(page, timeout=2000)
     try:
         # Wait up to 2 seconds for a label containing rbtListReqType to be attached
         try:
@@ -586,8 +687,8 @@ def select_take_subject_option(page: Page, timeout: int = 5000) -> bool:
             if "rbtlistreqtype" in for_attr.lower():
                 if "take subject" in text or "request" in text:
                     print(f"Found request option label: '{lbl.inner_text()}' (for='{for_attr}'), clicking...")
-                    lbl.click(timeout=timeout)
-                    return True
+                    if safe_click(page, lbl, timeout=timeout):
+                        return True
                     
         # Text-only fallback: only search for specific options, never search for generic "Request" to avoid header links
         for label_text in ["Take Subject", "Requesting of Subject", "Requesting of Subjects"]:
@@ -597,15 +698,15 @@ def select_take_subject_option(page: Page, timeout: int = 5000) -> bool:
                     item = lbl.nth(idx)
                     if item.is_visible():
                         print(f"Found visible text element '{label_text}', clicking...")
-                        item.click(timeout=timeout)
-                        return True
+                        if safe_click(page, item, timeout=timeout):
+                            return True
     except Exception as e:
         print(f"Warning in select_take_subject_option: {e}")
     
     # Ultimate fallback to label_3
     try:
-        page.locator('label[for="enrollmentHolder_rbtListReqType_3"]').click(timeout=timeout)
-        return True
+        if safe_click(page, page.locator('label[for="enrollmentHolder_rbtListReqType_3"]'), timeout=timeout):
+            return True
     except:
         pass
     return False
@@ -618,6 +719,7 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
         page.goto(request_url, wait_until="load")
         page.wait_for_load_state("networkidle")
     print(f"Request Tab Loaded URL: {page.url}")
+    dismiss_modals(page)
     
     # Check if we are on intermediate wizard pages (like Registration-Application.aspx or Registration-PersonalInformation.aspx)
     for step in range(5):
@@ -626,6 +728,7 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
             
         current_url = page.url
         print(f"Intermediate step page detected: {current_url}")
+        dismiss_modals(page)
         
         # If we are on Registration-Application.aspx, select the "Take Subject" option if visible
         if "Registration-Application.aspx" in current_url:
@@ -642,10 +745,11 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
             
         for selector in ['#enrollmentHolder_btnNext2', '#enrollmentHolder_btnNext', '#enrollmentHolder_btnSave', '#enrollmentHolder_btnConfirm', 'input[value*="Next"]', 'input[value*="NEXT"]', 'button:has-text("Next")', 'button:has-text("NEXT")', 'input[value*="Confirm"]', 'button:has-text("Confirm")']:
             try:
-                loc = page.locator(selector)
+                loc = page.locator(selector).first
                 if loc.count() > 0 and loc.is_visible():
                     print(f"Found step proceed button '{selector}', clicking...")
-                    loc.click(timeout=5000)
+                    if not safe_click(page, loc, timeout=5000):
+                        continue
                     page.wait_for_load_state("networkidle")
                     clicked_next = True
                     break
@@ -671,15 +775,40 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
         
         # Click NEXT button on Request.aspx (this has onclick="SelectRequestType();")
         try:
-            page.locator('button[onclick="SelectRequestType();"]').click(timeout=5000)
+            next_btn = page.locator('button[onclick="SelectRequestType();"]').first
+            if not safe_click(page, next_btn, timeout=5000):
+                print("Failed clicking NEXT on Request page after retries.")
         except Exception as e:
             print(f"Failed clicking NEXT on Request page: {e}")
             
         page.wait_for_load_state("networkidle")
+        dismiss_modals(page)
         print(f"After Request page NEXT Click URL: {page.url}")
     
     # View course offerings
-    page.get_by_role("button", name="View course offerings").click(timeout=5000)
+    clicked_offerings = False
+    try:
+        offerings_btn = page.get_by_role("button", name="View course offerings")
+        if offerings_btn.count() > 0:
+            clicked_offerings = safe_click(page, offerings_btn, timeout=10000)
+    except Exception as e:
+        print(f"Could not locate 'View course offerings' by role: {e}")
+
+    if not clicked_offerings:
+        # Fallback: click by visible text in case the button role/name changed
+        fallback = page.locator(
+            'button:has-text("View course offerings"), '
+            'input[value*="View course offerings"], '
+            'a:has-text("View course offerings")'
+        ).first
+        try:
+            if fallback.count() > 0:
+                clicked_offerings = safe_click(page, fallback, timeout=10000)
+        except Exception as e:
+            print(f"Could not locate 'View course offerings' fallback: {e}")
+
+    if not clicked_offerings:
+        raise RuntimeError("Could not click 'View course offerings' button")
     page.wait_for_load_state("networkidle")
     
     # Wait for the iframe element to be attached/visible
