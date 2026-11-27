@@ -1062,32 +1062,38 @@ def export_available_subjects_to_csv(subjects: list[dict], output_path: str = No
         except Exception as e:
             print(f"Warning: Could not read existing available subjects from {output_path}: {e}")
 
-    # Use a dictionary to merge and deduplicate
+    # Use a dictionary to merge and deduplicate.
     # Unique key: (code, schedule, type, room)
-    # New subjects should overwrite existing ones to have updated tally, teacher, etc.
-    merged = {}
-    
-    # First populate with existing subjects
-    for sub in existing_subjects:
-        key = (
+    # A freshly scraped subject code replaces all of its previous rows, so a
+    # changed schedule/room/type cannot leave stale duplicates behind. Rows for
+    # codes not included in this scrape are kept (e.g. partial department exports).
+    def subject_key(sub):
+        return (
             str(sub.get("code", "")).strip(),
             str(sub.get("schedule", "")).strip(),
             str(sub.get("type", "")).strip(),
             str(sub.get("room", "")).strip()
         )
+
+    scraped_codes = {str(sub.get("code", "")).strip() for sub in subjects}
+    new_keys = {subject_key(sub) for sub in subjects}
+
+    merged = {}
+    removed_list = []
+
+    for sub in existing_subjects:
+        key = subject_key(sub)
+        if key[0] in scraped_codes and key not in new_keys:
+            removed_list.append(sub)
+            continue
         merged[key] = sub
-        
+
     added_list = []
     updated_list = []
 
     # Overwrite with newly scraped subjects (preserves updated fields and adds new rows)
     for sub in subjects:
-        key = (
-            str(sub.get("code", "")).strip(),
-            str(sub.get("schedule", "")).strip(),
-            str(sub.get("type", "")).strip(),
-            str(sub.get("room", "")).strip()
-        )
+        key = subject_key(sub)
         if key not in merged:
             added_list.append(sub)
         else:
@@ -1119,10 +1125,14 @@ def export_available_subjects_to_csv(subjects: list[dict], output_path: str = No
         dict_writer.writeheader()
         dict_writer.writerows(deduped_subjects)
         
-    print(f"Exported {len(deduped_subjects)} available subjects to {output_path} (merged new scrape, was {len(existing_subjects)} existing)")
+    print(f"Exported {len(deduped_subjects)} available subjects to {output_path} (merged new scrape, was {len(existing_subjects)} existing, {len(removed_list)} stale removed)")
     
-    if added_list or updated_list:
+    if added_list or updated_list or removed_list:
         print("\n--- Changes to Available Subjects CSV ---")
+        if removed_list:
+            print(f"Removed {len(removed_list)} stale subjects (replaced by latest OES data):")
+            for sub in removed_list:
+                print(f"  - [{sub.get('dept', '')}] {sub.get('code', '')} - {sub.get('course_no', '')} ({sub.get('title', '')}) | Schedule: {sub.get('schedule', '')} | Room: {sub.get('room', '')} | Teacher: {sub.get('teacher', '')} | Tally: {sub.get('tally', '')}")
         if added_list:
             print(f"Added {len(added_list)} new subjects:")
             for sub in added_list:
