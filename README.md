@@ -16,10 +16,21 @@ Quick tools for UNC's web portal and OES using CLI or TUI interface.
 uv tool install "myunc-scraper @ git+https://github.com/DejaVu5792/myUNC-Scraper.git"
 ```
 On first browser run, the tool offers to download the Playwright
-Chromium browser for you (answer `y`), or you can install it manually:
+Chromium browser for you (answer `y`); the installer runs inside the tool's
+own environment, so no extra setup is needed.
+
+To install it manually, run Playwright from the tool's environment — the
+`playwright` command itself is not on your `PATH` for `uv tool` installs:
 ```bash
-playwright install chromium
+uv tool run --from myunc-scraper playwright install chromium
+
+# On Linux, include the required system dependencies:
+uv tool run --from myunc-scraper playwright install --with-deps chromium
 ```
+If you installed the tool under a different name, replace `myunc-scraper`
+with that name. Browsers are stored in the shared Playwright cache
+(`~/.cache/ms-playwright`), so they are reused by dev checkouts too.
+
 ### Configuration
 Settings are read with this precedence (highest first):
 `environment variables` > `CLI flags` > `.env` (current directory) > `~/.config/myUNC-Scraper/config.env`
