@@ -67,6 +67,11 @@ uv sync
 uv run playwright install
 ```
 - Enter credentials in .env or load through using CLI arguments
+### Running tests
+Tests use the standard library `unittest`, so no extra dependencies are needed.
+```bash
+uv run python -m unittest discover -s tests -v
+```
 ## Running
 - For TUI
 ```bash
