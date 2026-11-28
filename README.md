@@ -31,6 +31,20 @@ If you installed the tool under a different name, replace `myunc-scraper`
 with that name. Browsers are stored in the shared Playwright cache
 (`~/.cache/ms-playwright`), so they are reused by dev checkouts too.
 
+### Upgrading
+Upgrade an installed tool to the latest version:
+```bash
+uv tool upgrade myunc-scraper
+```
+If you installed from a specific git ref, or want to force a clean reinstall:
+```bash
+uv tool install --force "myunc-scraper @ git+https://github.com/DejaVu5792/myUNC-Scraper.git"
+```
+Check the installed version:
+```bash
+myunc-scraper --version   # or: myunc-scraper -v
+```
+
 ### Configuration
 Settings are read with this precedence (highest first):
 `environment variables` > `CLI flags` > `.env` (current directory) > `~/.config/myUNC-Scraper/config.env`
@@ -65,6 +79,11 @@ Restart your shell (or `source` the completion file) afterward.
 ```bash
 uv sync
 uv run playwright install
+```
+- Update an existing checkout
+```bash
+git pull
+uv sync
 ```
 - Enter credentials in .env or load through using CLI arguments
 ### Running tests

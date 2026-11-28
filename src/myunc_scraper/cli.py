@@ -30,7 +30,7 @@ from .change_detect import (
     generate_diff_grades,
 )
 from .notify import send_notification
-from . import block_sched_gen
+from . import __version__, block_sched_gen
 from .subject_tracker import track_subjects_for_period
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
 from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
@@ -508,6 +508,12 @@ def save_last_choice(choice: str) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="myUNC Scraper")
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
     parser.add_argument(
         "-s", "--schedule", action="store_true", help="Generate Schedule ICS"
     )
