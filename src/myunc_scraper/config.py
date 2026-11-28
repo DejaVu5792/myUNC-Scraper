@@ -16,13 +16,25 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") 
 CONFIG_FILE = CONFIG_DIR / "config.env"
 
 
+def _is_repo_checkout(package_dir: Path) -> bool:
+    """True when ``package_dir`` is the repository's ``src/myunc_scraper``."""
+    repo_root = package_dir.parent.parent
+    return (
+        package_dir.name == "myunc_scraper"
+        and (repo_root / "pyproject.toml").exists()
+        and (repo_root / "src" / "myunc_scraper").exists()
+    )
+
+
 def _detect_repo() -> bool:
-    """True when running inside the myUNC-Scraper repository (dev mode)."""
-    cwd = Path.cwd().resolve()
-    for d in (cwd, *cwd.parents):
-        if (d / "pyproject.toml").exists() and (d / "src" / "myunc_scraper").exists():
-            return True
-    return False
+    """True when running from an editable/dev checkout (dev mode).
+
+    This checks where the imported package lives, not the current working
+    directory, so an installed CLI (``uv tool install``) always keeps its
+    state in the user config directory even when launched from inside the
+    repository.
+    """
+    return _is_repo_checkout(Path(__file__).resolve().parent)
 
 
 IN_REPO = _detect_repo()
