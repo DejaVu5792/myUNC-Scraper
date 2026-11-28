@@ -8,6 +8,7 @@ from playwright_stealth import Stealth
 from bs4 import BeautifulSoup
 
 from .config import load_env, CHROME_PROFILE_DIR, AVAILABLE_SUBJECTS_CSV
+from .departments import dept_keyword
 
 load_env()
 
@@ -867,43 +868,14 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
                 selected_depts.append(matched_val)
                 continue
                 
-            # 3. Known mappings
-            mapped = False
-            for text, val in options:
-                t_up = text.upper()
-                if d_upper == "SCIS" and "COMPUTER" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "CAS" and "SOCIAL" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper in ["CEA", "EN", "ENG", "ENGINEERING"] and "ENGINEERING" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "CBA" and "BUSINESS" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "COED" and "TEACHER" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "CON" and "NURSING" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "CCJE" and "CRIMINAL" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-                elif d_upper == "NSTP" and "NSTP" in t_up:
-                    matched_val = val
-                    mapped = True
-                    break
-            if mapped:
+            # 3. Known short codes/aliases
+            keyword = dept_keyword(d)
+            if keyword:
+                for text, val in options:
+                    if keyword in text.upper():
+                        matched_val = val
+                        break
+            if matched_val:
                 selected_depts.append(matched_val)
                 continue
                 

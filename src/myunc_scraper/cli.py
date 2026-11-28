@@ -35,6 +35,7 @@ from . import __version__, block_sched_gen
 from .subject_tracker import track_subjects_for_period
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
 from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
+from .departments import short_dept_name
 import inquirer
 from inquirer.themes import BlueComposure
 
@@ -83,19 +84,6 @@ def _ensure_browser() -> None:
 
 TUI_MODE = False
 
-# Friendly department names are long; --depts accepts these short codes and
-# they keep the printed command readable (and free of commas in names).
-DEPT_SHORT_CODES = (
-    ("COMPUTER", "SCIS"),
-    ("SOCIAL", "CAS"),
-    ("ENGINEERING", "CEA"),
-    ("BUSINESS", "CBA"),
-    ("TEACHER", "COED"),
-    ("NURSING", "CON"),
-    ("CRIMINAL", "CCJE"),
-    ("NSTP", "NSTP"),
-)
-
 
 def _is_headful() -> bool:
     return (
@@ -121,15 +109,6 @@ def build_cli_command(*flags: str, options: dict | None = None, headful: bool = 
     if headful:
         parts.append("--headful")
     return " ".join(parts)
-
-
-def short_dept_name(dept: str) -> str:
-    """Map a department display name to its short code, if known."""
-    upper = dept.upper()
-    for keyword, code in DEPT_SHORT_CODES:
-        if keyword in upper:
-            return code
-    return dept
 
 
 def format_depts(depts: list[str]) -> str:

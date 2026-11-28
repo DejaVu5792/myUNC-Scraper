@@ -5,6 +5,7 @@ import io
 import unittest
 
 from myunc_scraper import cli
+from myunc_scraper.departments import dept_keyword, short_dept_name
 
 
 class BuildCliCommandTests(unittest.TestCase):
@@ -45,17 +46,17 @@ class BuildCliCommandTests(unittest.TestCase):
 class DeptShorteningTests(unittest.TestCase):
     def test_known_departments_use_short_codes(self):
         self.assertEqual(
-            cli.short_dept_name("School of Computer and Information Sciences"),
+            short_dept_name("School of Computer and Information Sciences"),
             "SCIS",
         )
-        self.assertEqual(cli.short_dept_name("School of Engineering"), "CEA")
-        self.assertEqual(cli.short_dept_name("School of Nursing"), "CON")
+        self.assertEqual(short_dept_name("School of Engineering"), "CEA")
+        self.assertEqual(short_dept_name("School of Nursing"), "CON")
 
     def test_unknown_department_keeps_name(self):
-        self.assertEqual(cli.short_dept_name("College of Law"), "College of Law")
+        self.assertEqual(short_dept_name("College of Law"), "College of Law")
 
     def test_short_codes_are_idempotent(self):
-        self.assertEqual(cli.short_dept_name("SCIS"), "SCIS")
+        self.assertEqual(short_dept_name("SCIS"), "SCIS")
 
     def test_single_department_keeps_full_name(self):
         self.assertEqual(
@@ -87,6 +88,24 @@ class DeptShorteningTests(unittest.TestCase):
 
     def test_empty_list(self):
         self.assertEqual(cli.format_depts([]), "")
+
+
+class DeptKeywordTests(unittest.TestCase):
+    def test_short_codes_map_to_dropdown_keywords(self):
+        self.assertEqual(dept_keyword("SCIS"), "COMPUTER")
+        self.assertEqual(dept_keyword("CAS"), "SOCIAL")
+        self.assertEqual(dept_keyword("CBA"), "BUSINESS")
+
+    def test_engineering_aliases(self):
+        for alias in ("CEA", "EN", "ENG", "ENGINEERING"):
+            with self.subTest(alias=alias):
+                self.assertEqual(dept_keyword(alias), "ENGINEERING")
+
+    def test_case_insensitive(self):
+        self.assertEqual(dept_keyword("scis"), "COMPUTER")
+
+    def test_unknown_alias(self):
+        self.assertIsNone(dept_keyword("LAW"))
 
 
 class PrintCliHintTests(unittest.TestCase):
