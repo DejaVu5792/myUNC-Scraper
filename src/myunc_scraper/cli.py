@@ -6,6 +6,7 @@ import argparse
 import argcomplete
 from argcomplete.completers import ChoicesCompleter
 import os
+import shlex
 import subprocess
 import sys
 import traceback
@@ -80,8 +81,88 @@ def _ensure_browser() -> None:
         print(f"Browser installation failed (exit code {result.returncode}). Try manually: playwright install chromium")
 
 
+TUI_MODE = False
+
+# Friendly department names are long; --depts accepts these short codes and
+# they keep the printed command readable (and free of commas in names).
+DEPT_SHORT_CODES = (
+    ("COMPUTER", "SCIS"),
+    ("SOCIAL", "CAS"),
+    ("ENGINEERING", "CEA"),
+    ("BUSINESS", "CBA"),
+    ("TEACHER", "COED"),
+    ("NURSING", "CON"),
+    ("CRIMINAL", "CCJE"),
+    ("NSTP", "NSTP"),
+)
+
+
+def _is_headful() -> bool:
+    return (
+        os.environ.get("HEADLESS") == "false"
+        and os.environ.get("USE_PUPPETBROWSER", "false").lower()
+        not in ("true", "1", "yes")
+    )
+
+
+def build_cli_command(*flags: str, options: dict | None = None, headful: bool = False) -> str:
+    """Return the CLI command equivalent to the current TUI action.
+
+    ``flags`` are added as-is (e.g. ``--oes-block-sched``); ``options`` maps
+    option names to values and is rendered as ``--name value`` with shell
+    quoting. Empty values are skipped.
+    """
+    parts = ["myunc-scraper", *flags]
+    for name, value in (options or {}).items():
+        if value is None or value == "":
+            continue
+        parts.append(f"--{name.replace('_', '-')}")
+        parts.append(shlex.quote(str(value)))
+    if headful:
+        parts.append("--headful")
+    return " ".join(parts)
+
+
+def short_dept_name(dept: str) -> str:
+    """Map a department display name to its short code, if known."""
+    upper = dept.upper()
+    for keyword, code in DEPT_SHORT_CODES:
+        if keyword in upper:
+            return code
+    return dept
+
+
+def format_depts(depts: list[str]) -> str:
+    """Join departments for ``--depts``.
+
+    A single department keeps its full name; multiple departments use short
+    codes so the command stays short and the value cannot be split by commas
+    inside a department name.
+    """
+    unique = list(dict.fromkeys(d for d in depts if d))
+    if not unique:
+        return ""
+    if len(unique) > 1:
+        return ",".join(dict.fromkeys(short_dept_name(d) for d in unique))
+    only = unique[0]
+    return short_dept_name(only) if "," in only else only
+
+
+def print_cli_hint(command: str) -> None:
+    """Print the equivalent CLI command, but only while the TUI is running."""
+    if TUI_MODE:
+        print(f"\n  \033[2;36m$ {command}\033[0m")
+
+
 def check_transcript(force: bool = False):
     print("Scraping Transcript of Grades...")
+    print_cli_hint(
+        build_cli_command(
+            "--transcript",
+            *(["--force"] if force else []),
+            headful=_is_headful(),
+        )
+    )
     html = scrape_transcript()
     if is_first_run("transcript_grades"):
         print("First run - storing baseline for Transcript of Grades.")
@@ -108,6 +189,13 @@ def check_transcript(force: bool = False):
 
 def check_evaluation(force: bool = False):
     print("Scraping Student Evaluation (all year levels)...")
+    print_cli_hint(
+        build_cli_command(
+            "--evaluation",
+            *(["--force"] if force else []),
+            headful=_is_headful(),
+        )
+    )
     results = scrape_evaluation()
     for level, html in results.items():
         key = f"evaluation_{level.lower().replace(' ', '_')}"
@@ -137,6 +225,7 @@ def check_evaluation(force: bool = False):
 
 def generate_schedule():
     print("Scraping Schedule...")
+    print_cli_hint(build_cli_command("--schedule", headful=_is_headful()))
     html = scrape_schedule()
     path = generate_ics(html)
     if path:
@@ -147,6 +236,7 @@ def generate_schedule():
 
 def generate_oes_schedule():
     print("Scraping OES Enrolled Subjects...")
+    print_cli_hint(build_cli_command("--oes-schedule", headful=_is_headful()))
     html = scrape_oes_enrolled_schedule()
     path = generate_ics(html, str(EXPORT_DIR / "oes_schedule.ics"))
     if path:
@@ -158,6 +248,19 @@ def generate_oes_schedule():
 def generate_oes_available_subjects(departments: list[str] = None):
     print("Scraping OES Available Subjects (A-Z)...")
     subjects = scrape_oes_available_subjects(departments=departments)
+    if departments:
+        depts_arg = format_depts(departments)
+    else:
+        # The scraper prompts for departments interactively; derive the
+        # selection from the scraped rows for an accurate CLI hint.
+        depts_arg = format_depts([s.get("dept", "") for s in subjects])
+    print_cli_hint(
+        build_cli_command(
+            "--oes-available",
+            options={"depts": depts_arg},
+            headful=_is_headful(),
+        )
+    )
     path = export_available_subjects_to_csv(subjects)
     if path:
         print(f"Done. Saved to: {path}")
@@ -216,7 +319,9 @@ def generate_schedule_from_printout(file_path: str = None):
         file_path = select_printout_file()
         if not file_path:
             return
-            
+
+    print_cli_hint(build_cli_command(options={"printout": file_path}))
+
     try:
         from .printout_parser import parse_printout, generate_png_schedule, generate_ics_schedule
         parsed = parse_printout(file_path)
@@ -316,7 +421,18 @@ def generate_oes_block_schedules(prospectus_path: str = None, year_level: str = 
         if not prospectus_path or not period:
             return
         year_level, semester = period
-        
+
+    print_cli_hint(
+        build_cli_command(
+            "--oes-block-sched",
+            options={
+                "prospectus": prospectus_path,
+                "year_level": year_level,
+                "semester": semester,
+            },
+        )
+    )
+
     try:
         success = block_sched_gen.generate_schedules_for_period(year_level, semester, prospectus_path)
         if success:
@@ -334,7 +450,18 @@ def generate_oes_block_schedules_ics(prospectus_path: str = None, year_level: st
         if not prospectus_path or not period:
             return
         year_level, semester = period
-        
+
+    print_cli_hint(
+        build_cli_command(
+            "--oes-block-sched-ics",
+            options={
+                "prospectus": prospectus_path,
+                "year_level": year_level,
+                "semester": semester,
+            },
+        )
+    )
+
     try:
         success = block_sched_gen.generate_ics_schedules_for_period(year_level, semester, prospectus_path)
         if success:
@@ -351,7 +478,18 @@ def run_subject_tracker(prospectus_path: str = None, year_level: str = None, sem
         if not prospectus_path or not period:
             return
         year_level, semester = period
-        
+
+    print_cli_hint(
+        build_cli_command(
+            "--track-subjects",
+            options={
+                "prospectus": prospectus_path,
+                "year_level": year_level,
+                "semester": semester,
+            },
+        )
+    )
+
     try:
         success = track_subjects_for_period(year_level, semester, prospectus_path)
         if success:
@@ -507,6 +645,8 @@ def save_last_choice(choice: str) -> None:
         pass
 
 def main():
+    global TUI_MODE
+
     parser = argparse.ArgumentParser(description="myUNC Scraper")
     parser.add_argument(
         "-v",
@@ -646,6 +786,7 @@ def main():
 
     # If no flags provided, run interactive menu
     if not any([args.schedule, args.transcript, args.evaluation, args.all, args.oes_schedule, args.oes_available, args.oes_block_sched, args.oes_block_sched_ics, args.track_subjects, args.printout]):
+        TUI_MODE = True
         if "HEADLESS" not in os.environ:
             os.environ["HEADLESS"] = "false"  # Default to headful in TUI
 
