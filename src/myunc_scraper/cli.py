@@ -406,8 +406,8 @@ def generate_oes_block_schedules(prospectus_path: str = None, year_level: str = 
             "--oes-block-sched",
             options={
                 "prospectus": prospectus_path,
-                "year_level": year_level,
-                "semester": semester,
+                "year_level": block_sched_gen.short_year(year_level),
+                "semester": block_sched_gen.short_semester(semester),
             },
         )
     )
@@ -435,8 +435,8 @@ def generate_oes_block_schedules_ics(prospectus_path: str = None, year_level: st
             "--oes-block-sched-ics",
             options={
                 "prospectus": prospectus_path,
-                "year_level": year_level,
-                "semester": semester,
+                "year_level": block_sched_gen.short_year(year_level),
+                "semester": block_sched_gen.short_semester(semester),
             },
         )
     )
@@ -463,8 +463,8 @@ def run_subject_tracker(prospectus_path: str = None, year_level: str = None, sem
             "--track-subjects",
             options={
                 "prospectus": prospectus_path,
-                "year_level": year_level,
-                "semester": semester,
+                "year_level": block_sched_gen.short_year(year_level),
+                "semester": block_sched_gen.short_semester(semester),
             },
         )
     )
@@ -672,13 +672,13 @@ def main():
     parser.add_argument(
         "--year-level",
         type=str,
-        help="Year level for block schedule generation (e.g., 'First Year' or '1st Year')"
-    ).completer = ChoicesCompleter(["First Year", "Second Year", "Third Year", "Fourth Year", "Fifth Year", "1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year"])
+        help="Year level for block schedule generation (e.g., '1', 'First Year', or '1st Year')"
+    ).completer = ChoicesCompleter(["1", "2", "3", "4", "5", "First Year", "Second Year", "Third Year", "Fourth Year", "Fifth Year", "1st Year", "2nd Year", "3rd Year", "4th Year", "5th Year"])
     parser.add_argument(
         "--semester",
         type=str,
-        help="Semester for block schedule generation (e.g., 'First Semester' or '1st Semester')"
-    ).completer = ChoicesCompleter(["First Semester", "Second Semester", "Summer", "1st Semester", "2nd Semester"])
+        help="Semester for block schedule generation (e.g., '1', '2', '3' for Summer, 'First Semester', or '1st Semester')"
+    ).completer = ChoicesCompleter(["1", "2", "3", "First Semester", "Second Semester", "Summer", "1st Semester", "2nd Semester"])
 
     parser.add_argument(
         "--generate-completions",

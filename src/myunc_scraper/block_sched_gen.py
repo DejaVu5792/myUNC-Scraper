@@ -80,6 +80,18 @@ def normalize_semester(s):
     if '2' in s or 'second' in s: return 2
     return -1
 
+
+def short_year(year) -> str:
+    """Return the numeric year shorthand ('1'..'5'), or the original value."""
+    value = normalize_year(year)
+    return str(value) if value != -1 else str(year)
+
+
+def short_semester(semester) -> str:
+    """Return the numeric semester shorthand ('1', '2', '3'), or the original value."""
+    value = normalize_semester(semester)
+    return str(value) if value != -1 else str(semester)
+
 def time_to_hours(t_str):
     """Converts a time string like '06:30PM' into a float number of hours (18.5)."""
     t = datetime.datetime.strptime(t_str.replace(" ", ""), "%I:%M%p")

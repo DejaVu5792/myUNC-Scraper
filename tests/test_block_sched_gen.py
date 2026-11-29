@@ -8,6 +8,8 @@ from myunc_scraper.block_sched_gen import (
     DAY_NAMES,
     _dedupe_slots,
     parse_subject_position,
+    short_semester,
+    short_year,
     split_days,
 )
 
@@ -84,6 +86,35 @@ class SplitDaysTests(unittest.TestCase):
 
     def test_sunday_name(self):
         self.assertEqual(DAY_NAMES["SN"], "Sunday")
+
+
+class ShortPeriodTests(unittest.TestCase):
+    def test_year_shorthand(self):
+        cases = {
+            "First Year": "1",
+            "2nd Year": "2",
+            "Third Year": "3",
+            "4": "4",
+            "Fifth Year": "5",
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(short_year(value), expected)
+
+    def test_semester_shorthand(self):
+        cases = {
+            "First Semester": "1",
+            "2nd Semester": "2",
+            "2": "2",
+            "Summer": "3",
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(short_semester(value), expected)
+
+    def test_unknown_values_are_kept(self):
+        self.assertEqual(short_year("Unknown"), "Unknown")
+        self.assertEqual(short_semester("Unknown"), "Unknown")
 
 
 class DedupeSlotsTests(unittest.TestCase):
