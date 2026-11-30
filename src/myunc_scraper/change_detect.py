@@ -242,6 +242,15 @@ def is_first_run(name: str) -> bool:
     return get_stored_hash(name) is None
 
 
+def is_first_run_grades(name: str) -> bool:
+    """Check if grades have a stored baseline.
+
+    Grades are tracked per semester and only keep a ``.content`` baseline,
+    so they cannot use the generic ``.hash`` file check.
+    """
+    return get_stored_content(name) is None
+
+
 def generate_diff(name: str, new_content: str) -> str:
     old_content = get_stored_content(name)
     if old_content is None:
@@ -272,9 +281,9 @@ def generate_diff_grades(name: str, new_html: str) -> tuple[bool, str]:
     # Get old semesters from stored content
     old_html = get_stored_content(name)
     if old_html is None:
-        # First run - store everything
-        clean_html = extract_grades_table(new_html)
-        store_content(name, clean_html)
+        # First run - store the full page so semester labels survive for the
+        # next comparison.
+        store_content(name, new_html)
         for sem, table_html in semesters_raw.items():
             store_hash(f"{name}_{sanitize_filename(sem)}", content_hash(table_html))
         return False, ""
@@ -290,6 +299,15 @@ def generate_diff_grades(name: str, new_html: str) -> tuple[bool, str]:
             table = span.find_next("table")
             if table:
                 old_semesters_raw[semester_name] = str(table)
+
+    if not old_semesters_raw and not old_spans:
+        # Older versions stored only the grade tables, which drops the
+        # semester labels. Refresh the baseline without reporting a false
+        # change, so the next run can compare normally.
+        store_content(name, new_html)
+        for sem, table_html in semesters_raw.items():
+            store_hash(f"{name}_{sanitize_filename(sem)}", content_hash(table_html))
+        return False, ""
 
     # Check each semester for changes
     changed_semesters = []
@@ -320,13 +338,10 @@ def generate_diff_grades(name: str, new_html: str) -> tuple[bool, str]:
     # Add semester header
     final_message = f"**{newest}**\n\n{formatted}"
 
-    # Update hashes and store clean grades-only content
+    # Update hashes and store the full page so semester labels survive.
     for sem, table_html in semesters_raw.items():
         store_hash(f"{name}_{sanitize_filename(sem)}", content_hash(table_html))
-
-    # Store clean HTML with only grades tables for browser viewing
-    clean_html = extract_grades_table(new_html)
-    store_content(name, clean_html)
+    store_content(name, new_html)
 
     return True, final_message
 

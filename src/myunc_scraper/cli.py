@@ -25,6 +25,7 @@ from .oes_scraper import (
 from .ics_gen import generate_ics
 from .change_detect import (
     is_first_run,
+    is_first_run_grades,
     has_changed,
     commit_update,
     generate_diff,
@@ -143,7 +144,7 @@ def check_transcript(force: bool = False):
         )
     )
     html = scrape_transcript()
-    if is_first_run("transcript_grades"):
+    if is_first_run_grades("transcript_grades"):
         print("First run - storing baseline for Transcript of Grades.")
         generate_diff_grades("transcript_grades", html)  # stores baseline
         return
