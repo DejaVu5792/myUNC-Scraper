@@ -548,7 +548,7 @@ wheels = [
 
 [[package]]
 name = "myunc-scraper"
-version = "3.2.0"
+version = "3.2.2"
 source = { editable = "." }
 dependencies = [
     { name = "apprise" },
