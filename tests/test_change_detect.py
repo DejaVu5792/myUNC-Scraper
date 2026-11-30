@@ -56,6 +56,15 @@ class GradesChangeDetectionTests(unittest.TestCase):
         self.assertIn(FIRST_SEM, stored)
         self.assertIn("<span>", stored)
 
+    def test_grades_do_not_write_hash_files(self):
+        html = transcript_html({FIRST_SEM: [("BCS111L", "Intro", "1.0", "", "3")]})
+
+        change_detect.generate_diff_grades("transcript_grades", html)
+
+        self.assertTrue((self.data_dir / "transcript_grades.content").exists())
+        self.assertFalse((self.data_dir / "transcript_grades.hash").exists())
+        self.assertEqual(list(self.data_dir.glob("transcript_grades_*.hash")), [])
+
     def test_identical_second_run_is_clean(self):
         html = transcript_html({FIRST_SEM: [("BCS111L", "Intro", "1.0", "", "3")]})
         change_detect.generate_diff_grades("transcript_grades", html)
