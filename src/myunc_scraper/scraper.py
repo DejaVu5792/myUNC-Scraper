@@ -368,33 +368,81 @@ XPATH_TRANSCRIPT = "xpath=/html/body/form/div[3]/div/div[4]/ul/li[2]/ul/li[4]/a"
 XPATH_EVALUATION = "xpath=/html/body/form/div[3]/div/div[4]/ul/li[2]/ul/li[5]/a"
 
 
+def _settle(page: Page) -> None:
+    """Wait for pending navigation to finish, ignoring timeouts."""
+    for state in ("load", "networkidle"):
+        try:
+            page.wait_for_load_state(state)
+        except Exception:
+            pass
+
+
+def _safe_content(page: Page, retries: int = 5) -> str:
+    """Return the page HTML, retrying while a navigation is in progress."""
+    for attempt in range(retries):
+        try:
+            return page.content()
+        except Exception:
+            if attempt == retries - 1:
+                raise
+            page.wait_for_timeout(500)
+
+
 def navigate_to_my_account(page: Page) -> None:
     page.locator(XPATH_MY_ACCOUNT).click()
-    page.wait_for_load_state("networkidle")
+    _settle(page)
+
+
+def _open_account_submenu(page: Page, xpath: str) -> None:
+    """Click an item in the My Account submenu.
+
+    The submenu is collapsed until its parent is hovered or clicked, and the
+    portal re-renders the menu after login, so retry until the target is
+    actually visible instead of clicking a hidden link.
+    """
+    account = page.locator(XPATH_MY_ACCOUNT)
+    target = page.locator(xpath)
+
+    for _ in range(5):
+        if target.is_visible():
+            break
+        try:
+            account.hover()
+            target.wait_for(state="visible", timeout=2000)
+            break
+        except Exception:
+            pass
+        try:
+            account.click()
+            _settle(page)
+        except Exception:
+            pass
+    else:
+        # Last resort: trigger the link from the DOM even if it is hidden.
+        target.evaluate("el => el.click()")
+        _settle(page)
+        return
+
+    target.click()
+    _settle(page)
 
 
 def get_schedule(page: Page) -> str:
-    navigate_to_my_account(page)
-    page.locator(XPATH_SCHEDULE).click()
-    page.wait_for_load_state("networkidle")
-    return page.content()
+    _open_account_submenu(page, XPATH_SCHEDULE)
+    return _safe_content(page)
 
 
 def get_transcript(page: Page) -> str:
-    navigate_to_my_account(page)
-    page.locator(XPATH_TRANSCRIPT).click()
-    page.wait_for_load_state("networkidle")
-    return page.content()
+    _open_account_submenu(page, XPATH_TRANSCRIPT)
+    return _safe_content(page)
 
 
 YEAR_LEVELS = ["First Year", "Second Year", "Third Year", "Fourth Year"]
 
 
 def get_evaluation(page: Page) -> str:
-    navigate_to_my_account(page)
-    page.locator(XPATH_EVALUATION).click()
-    page.wait_for_load_state("networkidle")
-    return page.content()
+    _open_account_submenu(page, XPATH_EVALUATION)
+    return _safe_content(page)
 
 
 def get_evaluation_all_years(page: Page) -> dict[str, str]:
@@ -402,22 +450,19 @@ def get_evaluation_all_years(page: Page) -> dict[str, str]:
 
     Returns {year_level: html_content} for each level.
     """
-    navigate_to_my_account(page)
-    page.locator(XPATH_EVALUATION).click()
-    page.wait_for_load_state("networkidle")
+    _open_account_submenu(page, XPATH_EVALUATION)
 
     results = {}
 
     for i, level in enumerate(YEAR_LEVELS):
         if i == 0:
             # First year is the default, capture current content
-            results[level] = page.content()
+            results[level] = _safe_content(page)
         else:
             page.select_option("#ddlYearLevel", label=level)
-            page.wait_for_load_state("load")
-            page.wait_for_load_state("networkidle")
+            _settle(page)
             page.wait_for_timeout(500)
-            results[level] = page.content()
+            results[level] = _safe_content(page)
 
     return results
 
