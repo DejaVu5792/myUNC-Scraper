@@ -44,7 +44,7 @@ def parse_date_with_year(date_str: str, default_year: int) -> date | None:
     # Standard month names to numbers mapping
     months_map = {
         'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
-        'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+        'jul': 7, 'aug': 8, 'sep': 9, 'sept': 9, 'oct': 10, 'nov': 11, 'dec': 12,
         'january': 1, 'february': 2, 'march': 3, 'april': 4, 'june': 6,
         'july': 7, 'august': 8, 'september': 9, 'october': 10, 'november': 11, 'december': 12
     }
@@ -67,47 +67,87 @@ def parse_date_with_year(date_str: str, default_year: int) -> date | None:
     return None
 
 
-def parse_start_date_from_announcement(text: str, default_year: int) -> date | None:
-    """Parse start date from OES announcement text.
-    Only returns a date if it's found under the '1st Sem' / '1st Semester' / 'First Semester' section.
+DAY_ONE_CLASSES_RE = re.compile(
+    r"(?:1st|First)\s+Day\s+of\s+Classes|Start\s+of\s+Classes|Classes\s+Begin",
+    re.IGNORECASE,
+)
+
+SEMESTER_HEADING_RE = re.compile(
+    r"\b(?:(?P<ord>1st|2nd|First|Second)\s*(?:Semester|Sem)\b"
+    r"|(?P<summer>Summer)\s*(?:Semester|Sem|20\d{2}))",
+    re.IGNORECASE,
+)
+
+
+def semester_number(semester: str) -> int:
+    """Return 1, 2 or 3 (Summer) for a semester label."""
+    s = (semester or "").lower()
+    if "summer" in s:
+        return 3
+    if "2nd" in s or "second" in s:
+        return 2
+    return 1
+
+
+def _clean_announcement_text(text: str) -> str:
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _semester_headings(text: str) -> list[tuple[int, int]]:
+    """Return (position, semester number) for each semester heading."""
+    headings = []
+    for match in SEMESTER_HEADING_RE.finditer(text):
+        if match.group("summer"):
+            number = 3
+        else:
+            number = 1 if match.group("ord").lower() in ("1st", "first") else 2
+        headings.append((match.start(), number))
+    return headings
+
+
+def parse_start_date_from_announcement(
+    text: str, semester: str, default_year: int
+) -> date | None:
+    """Parse the '1st Day of Classes' date for ``semester`` from OES announcement text.
+
+    Announcements list a timeline per semester (e.g. "2nd SEMESTER 2026-2027")
+    with a "1st Day of Classes : Dec 9, 2026" line. Each date is matched to the
+    nearest preceding semester heading; if the announcement has no heading at
+    all, the only date found is used.
     """
-    # 1. Normalize line endings and whitespace
-    text = re.sub(r'\r\n', '\n', text)
-    
-    # 2. Find the 1st semester section
-    # Match "1st Semester" or "First Semester" or "1st Sem" or "First Sem"
-    matches = list(re.finditer(r'(?:1st|First)\s*(?:Sem(?:ester)?)\b', text, re.IGNORECASE))
-    if not matches:
+    text = _clean_announcement_text(text)
+    target = semester_number(semester)
+    headings = _semester_headings(text)
+
+    candidates: list[tuple[int | None, date]] = []
+    for match in DAY_ONE_CLASSES_RE.finditer(text):
+        line, _, rest = text[match.end():].partition("\n")
+        parsed = parse_date_with_year(line, default_year)
+        if not parsed and rest:
+            parsed = parse_date_with_year(f"{line} {rest.splitlines()[0]}", default_year)
+        if not parsed:
+            continue
+
+        section = None
+        for position, number in headings:
+            if position <= match.start():
+                section = number
+            else:
+                break
+        candidates.append((section, parsed))
+
+    if not candidates:
         return None
-        
-    for match in matches:
-        start_idx = match.start()
-        # Look ahead up to 1000 characters
-        window = text[start_idx:start_idx + 1000]
-        
-        # We also want to make sure we don't bleed into the next major semester section like "2nd Sem" or "Summer"
-        # If there is a next semester section in the window, we truncate the window there
-        next_sem_match = re.search(r'(?:2nd|Second|Summer)\s*(?:Sem(?:ester)?|20\d{2})\b', window[20:], re.IGNORECASE)
-        if next_sem_match:
-            # Truncate window at the start of next sem section (offset by 20 to ignore the match at start)
-            window = window[:20 + next_sem_match.start()]
-            
-        # In this window, find "1st Day of Classes" (case-insensitive)
-        match_classes = re.search(
-            r'(?:1st\s+Day\s+of\s+Classes|Start\s+of\s+Classes|Classes\s+Begin)\s*[:\-–]\s*([^\n\r]+)',
-            window,
-            re.IGNORECASE
-        )
-        if match_classes:
-            date_str = match_classes.group(1).strip()
-            # Clean up date_str (remove HTML tags, extra whitespace, etc.)
-            date_str = re.sub(r'<[^>]+>', '', date_str).strip()
-            
-            # Now parse the date string (e.g. "Jul 20" or "July 20")
-            parsed = parse_date_with_year(date_str, default_year)
-            if parsed:
-                return parsed
-                
+
+    for section, parsed in candidates:
+        if section == target:
+            return parsed
+
+    # No matching heading: accept the only date found when no heading exists.
+    if len(candidates) == 1 and candidates[0][0] is None:
+        return candidates[0][1]
     return None
 
 
@@ -117,39 +157,46 @@ def get_semester_dates(year: int, semester: str, check_oes: bool = False) -> tup
     S/Y 2025-2026, 1st Sem -> Aug 2025 - Dec 2025
     S/Y 2025-2026, 2nd Sem -> Jan 2026 - May 2026
     """
-    is_first_sem = "1st" in semester or "First" in semester
-    
-    if is_first_sem:
+    sem = semester_number(semester)
+
+    if sem == 1:
         start_date = date(year, 8, 1)
         end_date = date(year, 12, 25)
-        
-        if check_oes:
-            print("Checking OES announcement tab for 1st Day of Classes...")
-            try:
-                try:
-                    from .oes_scraper import fetch_oes_announcement_text
-                except (ImportError, ValueError):
-                    from oes_scraper import fetch_oes_announcement_text
-                
-                annc_text = fetch_oes_announcement_text()
-                parsed_date = parse_start_date_from_announcement(annc_text, year)
-                if parsed_date:
-                    print(f"Found 1st Day of Classes in OES announcement: {parsed_date}")
-                    start_date = parsed_date
-                else:
-                    print("Could not find/parse '1st Day of Classes' for 1st Sem in OES announcements. Falling back to July 20.")
-                    start_date = date(year, 7, 20)
-            except Exception as e:
-                print(f"Error checking OES announcements: {e}. Falling back to July 20.")
-                start_date = date(year, 7, 20)
-                
-        return (start_date, end_date)
-        
-    elif "2nd" in semester or "Second" in semester:
-        return (date(year + 1, 1, 1), date(year + 1, 5, 29))
+        default_year = year
+    elif sem == 2:
+        start_date = date(year + 1, 1, 1)
+        end_date = date(year + 1, 5, 29)
+        default_year = year + 1
     else:
         # Summer - short term, 2 months
-        return (date(year + 1, 6, 1), date(year + 1, 7, 31))
+        start_date = date(year + 1, 6, 1)
+        end_date = date(year + 1, 7, 31)
+        default_year = year + 1
+
+    if check_oes:
+        print(f"Checking OES announcement tab for 1st Day of Classes ({semester})...")
+        try:
+            try:
+                from .oes_scraper import fetch_oes_announcement_text
+            except (ImportError, ValueError):
+                from oes_scraper import fetch_oes_announcement_text
+
+            annc_text = fetch_oes_announcement_text()
+            parsed_date = parse_start_date_from_announcement(
+                annc_text, semester, default_year
+            )
+            if parsed_date:
+                print(f"Found 1st Day of Classes in OES announcement: {parsed_date}")
+                start_date = parsed_date
+            else:
+                print(
+                    f"Could not find/parse '1st Day of Classes' for {semester} "
+                    f"in OES announcements. Using fallback: {start_date}"
+                )
+        except Exception as e:
+            print(f"Error checking OES announcements: {e}. Using fallback: {start_date}")
+
+    return (start_date, end_date)
 
 
 def detect_period(html: str) -> tuple[str, int]:

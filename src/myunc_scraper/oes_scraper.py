@@ -980,18 +980,19 @@ def fetch_oes_announcement_text() -> str:
             print(f"Navigating to {OES_BASE_URL} to fetch announcements...")
             page.goto(OES_BASE_URL, wait_until="load")
             solve_turnstile_if_present(page)
-            
-            # Wait for the announcement tab and click it
+
+            # The announcements are server-rendered in the tab pane; clicking
+            # the tab only reveals them, so a failed click is not fatal.
             annc_tab = page.locator('//*[@id="nav-anncment-tab"]')
-            annc_tab.wait_for(state="visible", timeout=25000)
-            annc_tab.click()
-            
-            # Wait for the pane to render and load
-            page.wait_for_timeout(2000)
-            
+            try:
+                annc_tab.wait_for(state="visible", timeout=25000)
+                annc_tab.click()
+            except Exception as e:
+                print(f"Warning: could not open announcements tab: {e}")
+
             # Get the text of the tab panel (id="nav-anncment")
             pane = page.locator('#nav-anncment')
-            pane.wait_for(state="visible", timeout=10000)
+            pane.wait_for(state="attached", timeout=10000)
             return pane.inner_text()
 
 
