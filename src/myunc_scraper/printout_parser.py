@@ -11,8 +11,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from .ics_gen import get_semester_dates, parse_time, find_next_weekday
-from .block_sched_gen import split_days, time_to_hours
-from .config import EXPORT_DIR
+from .block_sched_gen import split_days, time_to_hours, titles_match
+from .config import EXPORT_DIR, AVAILABLE_SUBJECTS_CSV
 from icalendar import Calendar, Event, vRecur
 
 def extract_text_from_pdf(pdf_path: str) -> str:
@@ -350,6 +350,74 @@ def generate_png_schedule(parsed_data: dict, output_path: str = None) -> str:
     print(f"Schedule PNG generated successfully at: {output_path}")
     return output_path
 
+def load_available_subjects_df(path: str = None) -> pd.DataFrame | None:
+    """Load the OES available subjects CSV, or None when unavailable."""
+    path = path or str(AVAILABLE_SUBJECTS_CSV)
+    if not os.path.exists(path):
+        return None
+    try:
+        df = pd.read_csv(path)
+    except Exception as e:
+        print(f"Warning: could not read available subjects from {path}: {e}")
+        return None
+    df.columns = [c.strip().lower() for c in df.columns]
+    return df
+
+
+def _normalize_schedule_text(value) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip().upper()
+
+
+def find_teachers(
+    avail_df: pd.DataFrame | None,
+    course_no: str,
+    code: str = None,
+    title: str = None,
+    schedule_texts: list[str] = (),
+) -> list[str]:
+    """Return teacher names for a subject from the OES available subjects data.
+
+    Matches by exact course number first. Class codes are reused across
+    periods, so a code match is only trusted when the subject title also
+    matches. When several rows match (e.g. lecture and lab sections),
+    teachers from rows whose schedule matches the printout are listed first;
+    duplicates are removed.
+    """
+    if avail_df is None or avail_df.empty or "teacher" not in avail_df.columns:
+        return []
+
+    def rows_where(column: str, value: str) -> pd.DataFrame:
+        if column not in avail_df.columns or not value:
+            return avail_df.iloc[0:0]
+        values = avail_df[column].astype(str).str.strip().str.upper()
+        return avail_df[values == str(value).strip().upper()]
+
+    rows = rows_where("course_no", course_no)
+    if rows.empty and title and "title" in avail_df.columns:
+        code_rows = rows_where("code", code)
+        rows = code_rows[
+            code_rows["title"].map(lambda t: titles_match(title, str(t)))
+        ]
+    if rows.empty:
+        return []
+
+    teachers = rows[rows["teacher"].notna() & (rows["teacher"].astype(str).str.strip() != "")]
+    if teachers.empty:
+        return []
+
+    if schedule_texts and "schedule" in teachers.columns:
+        wanted = {_normalize_schedule_text(s) for s in schedule_texts}
+        matches = teachers["schedule"].map(_normalize_schedule_text).isin(wanted)
+        teachers = pd.concat([teachers[matches], teachers[~matches]])
+
+    result = []
+    for name in teachers["teacher"]:
+        name = str(name).strip()
+        if name and name not in result:
+            result.append(name)
+    return result
+
+
 def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
     if output_path is None:
         output_path = str(EXPORT_DIR / "schedule.ics")
@@ -384,8 +452,22 @@ def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
     
     event_count = 0
     time_regex = r'(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)'
-    
+
+    avail_df = load_available_subjects_df()
+    teacher_cache = {}
+
     for sub in subjects:
+        course_no = sub.get("course_no", "")
+        if course_no not in teacher_cache:
+            teacher_cache[course_no] = find_teachers(
+                avail_df,
+                course_no,
+                sub.get("code"),
+                title=sub.get("subject"),
+                schedule_texts=[s["schedule"] for s in sub["schedules"]],
+            )
+        teachers = teacher_cache[course_no]
+
         for s in sub["schedules"]:
             sched_text = s["schedule"].strip()
             time_match = re.search(time_regex, sched_text, re.IGNORECASE)
@@ -411,7 +493,11 @@ def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
             first_event_date = min(find_next_weekday(start_date, day_code) for day_code in day_codes)
             
             event_title = f"{sub['subject']} - {sub['code']}" if sub['subject'] else f"{sub['course_no']} - {sub['code']}"
-            description = f"Course No: {sub['course_no']}\nUnits: {sub['units']}"
+            description = f"Course No: {sub['course_no']}"
+            if teachers:
+                description += f"\nTeacher: {', '.join(teachers)}"
+            else:
+                description += f"\nUnits: {sub['units']}"
             
             event = Event()
             event.add("summary", event_title)
