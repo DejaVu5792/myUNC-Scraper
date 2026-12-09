@@ -28,8 +28,8 @@ from .change_detect import (
     is_first_run_grades,
     has_changed,
     commit_update,
-    generate_diff,
     generate_diff_grades,
+    generate_diff_evaluation,
 )
 from .notify import send_notification
 from . import __version__, block_sched_gen
@@ -191,11 +191,12 @@ def check_evaluation(force: bool = False):
                 if has_changed(key, html)
                 else "    Force: simulating change."
             )
-            diff = generate_diff(key, html)
+            diff = generate_diff_evaluation(key, html)
             print(f"    Diff length: {len(diff)} chars")
             send_notification(
                 title=f"{label} Updated",
-                message=f"A change was detected in {label}.\n\nDiff preview:\n{diff[:1000]}",
+                message=f"A change was detected in {label}.\n\n{diff[:2000]}",
+                markdown=True,
             )
             if not force:
                 commit_update(key, html)

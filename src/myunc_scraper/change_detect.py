@@ -336,3 +336,90 @@ def generate_diff_grades(name: str, new_html: str) -> tuple[bool, str]:
 
     return True, final_message
 
+
+def extract_evaluation_subjects(html: str) -> dict:
+    """Parse subject rows from an evaluation page's grade tables.
+
+    Returns {subject_code: {title, grade, units, remarks}}.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    subjects = {}
+
+    for table in soup.find_all("table"):
+        headers = [th.get_text(strip=True).lower() for th in table.find_all("th")]
+        if "subject" not in headers or "grade" not in headers:
+            continue
+        for row in table.find_all("tr"):
+            cells = row.find_all("td")
+            if len(cells) < 5:
+                continue
+            code = cells[0].get_text(strip=True)
+            if not code:
+                continue
+            subjects[code] = {
+                "title": cells[1].get_text(strip=True),
+                "grade": cells[2].get_text(strip=True),
+                "units": cells[3].get_text(strip=True),
+                "remarks": cells[4].get_text(strip=True),
+            }
+
+    return subjects
+
+
+def format_evaluation_changes(old_subjects: dict, new_subjects: dict) -> str:
+    """Format evaluation grade changes into a Markdown notification message."""
+    new_lines = []
+    changed_lines = []
+    removed_lines = []
+
+    for code, new in new_subjects.items():
+        old = old_subjects.get(code)
+        if old is None:
+            grade = new["grade"] or "-"
+            rem = new["remarks"] or "-"
+            new_lines.append(f"- {new['title']} ({code}): **{grade}** {rem}")
+            continue
+
+        parts = []
+        if old["grade"] != new["grade"]:
+            parts.append(f"{old['grade'] or '-'} → **{new['grade'] or '-'}**")
+        if old["remarks"] != new["remarks"]:
+            parts.append(f"Rem {old['remarks'] or '-'} → **{new['remarks'] or '-'}**")
+        if old["units"] != new["units"]:
+            parts.append(f"Units {old['units'] or '-'} → **{new['units'] or '-'}**")
+        if old["title"] != new["title"]:
+            parts.append(f"Title '{old['title']}' → '{new['title']}'")
+        if parts:
+            changed_lines.append(f"- {new['title']} ({code}): " + ", ".join(parts))
+
+    for code, old in old_subjects.items():
+        if code not in new_subjects:
+            removed_lines.append(f"- {old['title']} ({code})")
+
+    parts = []
+    if new_lines:
+        parts.append("**New Subjects**\n" + "\n".join(new_lines))
+    if changed_lines:
+        parts.append("**Changed**\n" + "\n".join(changed_lines))
+    if removed_lines:
+        parts.append("**Removed Subjects**\n" + "\n".join(removed_lines))
+
+    if not parts:
+        return "Evaluation page changed, but no subject grades changed."
+    return "\n\n".join(parts)
+
+
+def generate_diff_evaluation(name: str, new_html: str) -> str:
+    """Human-readable diff of evaluation subjects against the stored page."""
+    old_html = get_stored_content(name)
+    if old_html is None:
+        return "No previous content to compare."
+
+    old_subjects = extract_evaluation_subjects(old_html)
+    new_subjects = extract_evaluation_subjects(new_html)
+
+    if not old_subjects and not new_subjects:
+        return "No subject grade tables found in the evaluation page."
+
+    return format_evaluation_changes(old_subjects, new_subjects)
+
