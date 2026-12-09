@@ -364,8 +364,28 @@ def load_available_subjects_df(path: str = None) -> pd.DataFrame | None:
     return df
 
 
+TIME_RANGE_RE = re.compile(
+    r"(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M)", re.IGNORECASE
+)
+
+
+def _normalize_time(t: str) -> str:
+    return datetime.datetime.strptime(t.replace(" ", "").upper(), "%I:%M%p").strftime("%I:%M%p")
+
+
 def _normalize_schedule_text(value) -> str:
-    return re.sub(r"\s+", " ", str(value or "")).strip().upper()
+    """Normalize a schedule cell so printout and OES strings compare equal."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip().upper()
+    match = TIME_RANGE_RE.search(text)
+    if not match:
+        return text
+    try:
+        start = _normalize_time(match.group(1))
+        end = _normalize_time(match.group(2))
+    except ValueError:
+        return text
+    days = text[match.end():].strip()
+    return f"{start}-{end} {days}".strip()
 
 
 def find_teachers(
@@ -379,9 +399,9 @@ def find_teachers(
 
     Matches by exact course number first. Class codes are reused across
     periods, so a code match is only trusted when the subject title also
-    matches. When several rows match (e.g. lecture and lab sections),
-    teachers from rows whose schedule matches the printout are listed first;
-    duplicates are removed.
+    matches. When several rows match (e.g. lecture and lab sections), only
+    rows whose schedule matches the printout are used if any do; otherwise
+    all teachers for the course are returned. Duplicates are removed.
     """
     if avail_df is None or avail_df.empty or "teacher" not in avail_df.columns:
         return []
@@ -408,7 +428,8 @@ def find_teachers(
     if schedule_texts and "schedule" in teachers.columns:
         wanted = {_normalize_schedule_text(s) for s in schedule_texts}
         matches = teachers["schedule"].map(_normalize_schedule_text).isin(wanted)
-        teachers = pd.concat([teachers[matches], teachers[~matches]])
+        if matches.any():
+            teachers = teachers[matches]
 
     result = []
     for name in teachers["teacher"]:
@@ -495,7 +516,7 @@ def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
             event_title = f"{sub['subject']} - {sub['code']}" if sub['subject'] else f"{sub['course_no']} - {sub['code']}"
             description = f"Course No: {sub['course_no']}"
             if teachers:
-                description += f"\nTeacher: {', '.join(teachers)}"
+                description += f"\nTeacher: {'; '.join(teachers)}"
             else:
                 description += f"\nUnits: {sub['units']}"
             

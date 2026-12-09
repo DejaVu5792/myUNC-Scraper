@@ -56,19 +56,59 @@ class FindTeachersTests(unittest.TestCase):
             [],
         )
 
-    def test_schedule_match_is_listed_first(self):
+    def test_schedule_match_selects_teacher(self):
         df = avail_df(
             [
-                ["SCIS", "1", "BIT212L-OBb", "3", "Web", "06:30PM-08:30PM  T", "A", "VR7", "TEACHER B", "1/40"],
-                ["SCIS", "1", "BIT212L-OBb", "3", "Web", "02:00PM-05:00PM  S", "B", "JH-23", "TEACHER A", "1/40"],
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "06:00PM-08:00PM  W", "A", "JH-22", "DE GUZMAN, JAKE", "1/40"],
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "11:00AM-02:00PM  S", "B", "JH-28", "DANILA, MARIA ARKA", "1/40"],
             ]
         )
 
-        teachers = printout_parser.find_teachers(
-            df, "BIT212L-OBb", schedule_texts=["02:00PM-05:00PM S"]
+        self.assertEqual(
+            printout_parser.find_teachers(
+                df, "BIT221L-OBa", schedule_texts=["06:00PM-08:00PM W"]
+            ),
+            ["DE GUZMAN, JAKE"],
         )
 
-        self.assertEqual(teachers, ["TEACHER A", "TEACHER B"])
+    def test_multiple_schedule_matches_keep_all(self):
+        df = avail_df(
+            [
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "06:00PM-08:00PM  W", "A", "JH-22", "DE GUZMAN, JAKE", "1/40"],
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "11:00AM-02:00PM  S", "B", "JH-28", "DANILA, MARIA ARKA", "1/40"],
+            ]
+        )
+
+        self.assertEqual(
+            printout_parser.find_teachers(
+                df,
+                "BIT221L-OBa",
+                schedule_texts=["06:00PM-08:00PM W", "11:00AM-02:00PM S"],
+            ),
+            ["DE GUZMAN, JAKE", "DANILA, MARIA ARKA"],
+        )
+
+    def test_no_schedule_match_keeps_all_teachers(self):
+        df = avail_df(
+            [
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "06:00PM-08:00PM  W", "A", "JH-22", "DE GUZMAN, JAKE", "1/40"],
+                ["SCIS", "1", "BIT221L-OBa", "3", "DBMS2", "11:00AM-02:00PM  S", "B", "JH-28", "DANILA, MARIA ARKA", "1/40"],
+            ]
+        )
+
+        self.assertEqual(
+            printout_parser.find_teachers(
+                df, "BIT221L-OBa", schedule_texts=["08:00AM-09:00AM M"]
+            ),
+            ["DE GUZMAN, JAKE", "DANILA, MARIA ARKA"],
+        )
+
+    def test_schedule_normalization(self):
+        # Printout and OES differ in spacing, case and zero padding.
+        self.assertEqual(
+            printout_parser._normalize_schedule_text("6:00pm - 8:00pm  w"),
+            printout_parser._normalize_schedule_text("06:00PM-08:00PM  W"),
+        )
 
     def test_dedupes_repeated_teachers(self):
         df = avail_df(
