@@ -478,17 +478,6 @@ def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
     teacher_cache = {}
 
     for sub in subjects:
-        course_no = sub.get("course_no", "")
-        if course_no not in teacher_cache:
-            teacher_cache[course_no] = find_teachers(
-                avail_df,
-                course_no,
-                sub.get("code"),
-                title=sub.get("subject"),
-                schedule_texts=[s["schedule"] for s in sub["schedules"]],
-            )
-        teachers = teacher_cache[course_no]
-
         for s in sub["schedules"]:
             sched_text = s["schedule"].strip()
             time_match = re.search(time_regex, sched_text, re.IGNORECASE)
@@ -514,6 +503,17 @@ def generate_ics_schedule(parsed_data: dict, output_path: str = None) -> str:
             first_event_date = min(find_next_weekday(start_date, day_code) for day_code in day_codes)
             
             event_title = f"{sub['subject']} - {sub['code']}" if sub['subject'] else f"{sub['course_no']} - {sub['code']}"
+            schedule_key = (sub.get("course_no", ""), _normalize_schedule_text(sched_text))
+            if schedule_key not in teacher_cache:
+                teacher_cache[schedule_key] = find_teachers(
+                    avail_df,
+                    sub.get("course_no", ""),
+                    sub.get("code"),
+                    title=sub.get("subject"),
+                    schedule_texts=[sched_text],
+                )
+            teachers = teacher_cache[schedule_key]
+
             description = f"Course No: {sub['course_no']}"
             if teachers:
                 description += f"\nTeacher: {'; '.join(teachers)}"

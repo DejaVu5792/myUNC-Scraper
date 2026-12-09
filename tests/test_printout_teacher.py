@@ -180,6 +180,28 @@ class GenerateIcsDescriptionTests(unittest.TestCase):
         self.assertIn("DESCRIPTION:Course No: BIT211L-OBb\\nTeacher: DANILA\\, MARIA ARKA", content)
         self.assertNotIn("Units", content)
 
+    def test_each_event_gets_its_own_schedule_teacher(self):
+        import tempfile
+        from pathlib import Path
+
+        self.parsed["subjects"][0]["schedules"] = [
+            {"schedule": "06:00PM-08:00PM W", "room": "JH-22"},
+            {"schedule": "11:00AM-02:00PM S", "room": "JH-28"},
+        ]
+        df = avail_df(
+            [
+                ["SCIS", "3052", "BIT211L-OBb", "3", "DBMS", "06:00PM-08:00PM  W", "A", "JH-22", "DE GUZMAN, JAKE", "0/40"],
+                ["SCIS", "3052", "BIT211L-OBb", "3", "DBMS", "11:00AM-02:00PM  S", "B", "JH-28", "DANILA, MARIA ARKA", "0/40"],
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._generate(Path(tmp) / "s.ics", df)
+            content = Path(path).read_text()
+
+        self.assertIn("Teacher: DE GUZMAN\\, JAKE", content)
+        self.assertIn("Teacher: DANILA\\, MARIA ARKA", content)
+        self.assertNotIn("DE GUZMAN\\, JAKE; DANILA", content)
+
     def test_units_kept_without_match(self):
         import tempfile
         from pathlib import Path
