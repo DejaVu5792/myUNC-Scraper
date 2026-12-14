@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from .config import load_env, CHROME_PROFILE_DIR, AVAILABLE_SUBJECTS_CSV
 from .departments import dept_keyword
+from .scraper import goto_with_retry
 
 load_env()
 
@@ -440,8 +441,8 @@ def login_oes(page: Page) -> None:
     except Exception as diag_err:
         print(f"Failed loading diagnostics: {diag_err}")
 
-    # Use load instead of networkidle to prevent Turnstile challenges from blocking page.goto completion
-    page.goto(OES_BASE_URL, wait_until="load")
+    # domcontentloaded + selector waits below avoid Turnstile/load stalls
+    goto_with_retry(page, OES_BASE_URL, ready_selector='//*[@id="nav-login-tab2"]')
     
     # Solve Turnstile if present
     solve_turnstile_if_present(page)
@@ -717,8 +718,11 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
     request_url = "https://oes.unc.edu.ph/OES/Enrollment/Request.aspx"
     if page.url != request_url:
         print(f"Navigating directly to Request page: {request_url}")
-        page.goto(request_url, wait_until="load")
-        page.wait_for_load_state("networkidle")
+        goto_with_retry(page, request_url, wait_until="load")
+        try:
+            page.wait_for_load_state("networkidle")
+        except Exception:
+            pass
     print(f"Request Tab Loaded URL: {page.url}")
     dismiss_modals(page)
     
@@ -978,7 +982,7 @@ def fetch_oes_announcement_text() -> str:
         with session as (browser, context):
             page = create_page(context)
             print(f"Navigating to {OES_BASE_URL} to fetch announcements...")
-            page.goto(OES_BASE_URL, wait_until="load")
+            goto_with_retry(page, OES_BASE_URL, ready_selector='//*[@id="nav-anncment-tab"]')
             solve_turnstile_if_present(page)
 
             # The announcements are server-rendered in the tab pane; clicking

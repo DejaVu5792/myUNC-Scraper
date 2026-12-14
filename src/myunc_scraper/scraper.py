@@ -343,23 +343,86 @@ def launch_browser(playwright, target_url=None):
     return browser, context
 
 
+LOGIN_USERNAME_SELECTOR = 'input[name="ctl00$loginContent$txtUsername"]'
+LOGIN_PASSWORD_SELECTOR = 'input[name="ctl00$loginContent$txtPassword"]'
+LOGIN_BUTTON_SELECTOR = 'input[name="ctl00$loginContent$btnSignIn"]'
+
+
+def _is_turnstile_page(page: Page) -> bool:
+    try:
+        return "Just a moment" in page.title()
+    except Exception:
+        return False
+
+
+def _element_present(page: Page, selector: str) -> bool:
+    try:
+        return page.locator(selector).count() > 0
+    except Exception:
+        return False
+
+
+def goto_with_retry(
+    page: Page,
+    url: str,
+    ready_selector: str | None = None,
+    wait_until: str = "domcontentloaded",
+    attempts: int = 3,
+    timeout_ms: int = 60_000,
+) -> None:
+    """Navigate to ``url``, retrying transient navigation failures.
+
+    ``wait_until="domcontentloaded"`` avoids waiting for every subresource
+    and iframe in the ``load`` event, which the portals intermittently stall
+    on. Callers wait for the specific elements they need afterwards. If a
+    navigation times out but the target content (or a Turnstile challenge)
+    is already present, continue instead of failing.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            page.goto(url, wait_until=wait_until, timeout=timeout_ms)
+            return
+        except Exception as e:
+            last_error = e
+            first_line = (str(e).splitlines() or [repr(e)])[0]
+            print(
+                f"Warning: navigation to {url} failed "
+                f"(attempt {attempt}/{attempts}): {first_line}"
+            )
+            if (ready_selector and _element_present(page, ready_selector)) or _is_turnstile_page(page):
+                print("Page content is already available; continuing.")
+                return
+            if attempt < attempts:
+                try:
+                    page.wait_for_timeout(1000 * attempt)
+                except Exception:
+                    pass
+    raise last_error
+
+
 def login(page: Page) -> None:
     username = os.getenv("UNC_USERNAME")
     password = os.getenv("UNC_PASSWORD")
     if not username or not password:
         raise ValueError("UNC_USERNAME and UNC_PASSWORD must be set in .env or ~/.config/myUNC-Scraper/config.env")
 
-    # Use load instead of networkidle to prevent Turnstile challenges from blocking page.goto completion
-    page.goto(BASE_URL, wait_until="load")
-    
+    goto_with_retry(page, BASE_URL, ready_selector=LOGIN_USERNAME_SELECTOR)
+
     # Solve Turnstile if present
     solve_turnstile_if_present(page)
 
-    page.fill('input[name="ctl00$loginContent$txtUsername"]', username)
-    page.fill('input[name="ctl00$loginContent$txtPassword"]', password)
+    # Wait for the form to render (handles slow DOM / post-challenge redirect)
+    page.locator(LOGIN_USERNAME_SELECTOR).wait_for(state="visible", timeout=60_000)
+
+    page.fill(LOGIN_USERNAME_SELECTOR, username)
+    page.fill(LOGIN_PASSWORD_SELECTOR, password)
     page.select_option("#ddlLoginAs", label="Student")
-    page.click('input[name="ctl00$loginContent$btnSignIn"]')
-    page.wait_for_load_state("networkidle")
+    page.click(LOGIN_BUTTON_SELECTOR)
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=30_000)
+    except Exception:
+        pass
 
 
 XPATH_MY_ACCOUNT = "xpath=/html/body/form/div[3]/div/div[4]/ul/li[2]/a"
