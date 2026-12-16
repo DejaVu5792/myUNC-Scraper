@@ -3,7 +3,7 @@
 import os
 import csv
 import requests
-from playwright.sync_api import sync_playwright, Page, Browser
+from playwright.sync_api import sync_playwright, Page, Browser, Frame
 from playwright_stealth import Stealth
 from bs4 import BeautifulSoup
 
@@ -713,6 +713,57 @@ def select_take_subject_option(page: Page, timeout: int = 5000) -> bool:
         pass
     return False
 
+def read_department_options(
+    page: Page, attempts: int = 4
+) -> tuple[Frame, list[tuple[str, str]]]:
+    """Read the offerings iframe's department dropdown.
+
+    The iframe performs ASP.NET postbacks, which can destroy the current
+    execution context while option elements are being read. Read all values in
+    one JS call and re-acquire the frame on each attempt.
+    """
+    last_error: Exception | None = None
+
+    for attempt in range(1, attempts + 1):
+        try:
+            page.wait_for_selector("#enrollmentHolder_ifrOfferings", timeout=15000)
+            iframe_handle = page.query_selector("#enrollmentHolder_ifrOfferings")
+            if not iframe_handle:
+                raise RuntimeError("Could not find the Offerings iframe")
+
+            frame = iframe_handle.content_frame()
+            if not frame:
+                raise RuntimeError("Could not find the Offerings iframe content")
+
+            options_locator = frame.locator("#enrollmentHolder_cboDept option")
+            options_locator.first.wait_for(state="attached", timeout=15000)
+            raw_options = options_locator.evaluate_all(
+                "options => options.map(o => [o.value, (o.textContent || '').trim()])"
+            )
+
+            options = []
+            for value, text in raw_options:
+                if value and value not in ("-", "0") and text:
+                    options.append((" ".join(text.split()), value))
+
+            if options:
+                return frame, options
+            last_error = RuntimeError("OES department dropdown is empty")
+        except Exception as e:
+            last_error = e
+            print(
+                "Warning: could not read OES department options "
+                f"(attempt {attempt}/{attempts}): {e}"
+            )
+            if attempt < attempts:
+                try:
+                    page.wait_for_timeout(1000 * attempt)
+                except Exception:
+                    pass
+
+    raise last_error or RuntimeError("Could not read OES department options")
+
+
 def get_available_subjects(page: Page, departments: list[str] = None) -> list[dict]:
     # Navigate to the Request page directly to avoid menu-navigation state bugs
     request_url = "https://oes.unc.edu.ph/OES/Enrollment/Request.aspx"
@@ -815,32 +866,12 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
     if not clicked_offerings:
         raise RuntimeError("Could not click 'View course offerings' button")
     page.wait_for_load_state("networkidle")
-    
-    # Wait for the iframe element to be attached/visible
-    page.wait_for_selector("#enrollmentHolder_ifrOfferings", timeout=10000)
-    
-    # Get the frame using content_frame()
-    iframe_handle = page.query_selector("#enrollmentHolder_ifrOfferings")
-    frame = iframe_handle.content_frame()
-    if not frame:
-        raise ValueError("Could not find the Offerings iframe")
-        
-    # Wait for the iframe's content to load (cboDept)
-    frame.wait_for_selector("#enrollmentHolder_cboDept", timeout=15000)
-    
+
     import sys
     import inquirer
     from inquirer.themes import BlueComposure
 
-    # Fetch options
-    options_elements = frame.query_selector_all("#enrollmentHolder_cboDept option")
-    options = []
-    for opt in options_elements:
-        val = opt.get_attribute("value")
-        text = opt.inner_text().strip()
-        if val and val != "-" and val != "0" and text:
-            text = " ".join(text.split())
-            options.append((text, val))
+    frame, options = read_department_options(page)
 
     print("Available department options in dropdown:")
     for text, val in options:
