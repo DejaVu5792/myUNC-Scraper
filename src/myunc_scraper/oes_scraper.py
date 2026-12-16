@@ -713,46 +713,34 @@ def select_take_subject_option(page: Page, timeout: int = 5000) -> bool:
         pass
     return False
 
-def read_department_options(
-    page: Page, attempts: int = 4
-) -> tuple[Frame, list[tuple[str, str]]]:
-    """Read the offerings iframe's department dropdown.
+def get_offerings_frame(page: Page) -> Frame:
+    """Return the offerings iframe's frame, re-acquiring it from the page."""
+    page.wait_for_selector("#enrollmentHolder_ifrOfferings", timeout=15000)
+    iframe_handle = page.query_selector("#enrollmentHolder_ifrOfferings")
+    if not iframe_handle:
+        raise RuntimeError("Could not find the Offerings iframe")
 
-    The iframe performs ASP.NET postbacks, which can destroy the current
-    execution context while option elements are being read. Read all values in
-    one JS call and re-acquire the frame on each attempt.
+    frame = iframe_handle.content_frame()
+    if not frame:
+        raise RuntimeError("Could not find the Offerings iframe content")
+    return frame
+
+
+def _with_retries(page: Page, description: str, action, attempts: int = 4):
+    """Run ``action`` a few times, tolerating destroyed execution contexts.
+
+    The offerings iframe performs ASP.NET postbacks, which can destroy the
+    current execution context mid-read. Each retry re-acquires state.
     """
     last_error: Exception | None = None
 
     for attempt in range(1, attempts + 1):
         try:
-            page.wait_for_selector("#enrollmentHolder_ifrOfferings", timeout=15000)
-            iframe_handle = page.query_selector("#enrollmentHolder_ifrOfferings")
-            if not iframe_handle:
-                raise RuntimeError("Could not find the Offerings iframe")
-
-            frame = iframe_handle.content_frame()
-            if not frame:
-                raise RuntimeError("Could not find the Offerings iframe content")
-
-            options_locator = frame.locator("#enrollmentHolder_cboDept option")
-            options_locator.first.wait_for(state="attached", timeout=15000)
-            raw_options = options_locator.evaluate_all(
-                "options => options.map(o => [o.value, (o.textContent || '').trim()])"
-            )
-
-            options = []
-            for value, text in raw_options:
-                if value and value not in ("-", "0") and text:
-                    options.append((" ".join(text.split()), value))
-
-            if options:
-                return frame, options
-            last_error = RuntimeError("OES department dropdown is empty")
+            return action()
         except Exception as e:
             last_error = e
             print(
-                "Warning: could not read OES department options "
+                f"Warning: could not {description} "
                 f"(attempt {attempt}/{attempts}): {e}"
             )
             if attempt < attempts:
@@ -761,7 +749,79 @@ def read_department_options(
                 except Exception:
                     pass
 
-    raise last_error or RuntimeError("Could not read OES department options")
+    raise last_error or RuntimeError(f"Could not {description}")
+
+
+def read_department_options(
+    page: Page, attempts: int = 4
+) -> tuple[Frame, list[tuple[str, str]]]:
+    """Read the offerings iframe's department dropdown.
+
+    Read all option values in one JS call so a postback cannot invalidate the
+    elements halfway through, and re-acquire the frame on each attempt.
+    """
+
+    def read_options():
+        frame = get_offerings_frame(page)
+        options_locator = frame.locator("#enrollmentHolder_cboDept option")
+        options_locator.first.wait_for(state="attached", timeout=15000)
+        raw_options = options_locator.evaluate_all(
+            "options => options.map(o => [o.value, (o.textContent || '').trim()])"
+        )
+
+        options = []
+        for value, text in raw_options:
+            if value and value not in ("-", "0") and text:
+                options.append((" ".join(text.split()), value))
+
+        if not options:
+            raise RuntimeError("OES department dropdown is empty")
+        return frame, options
+
+    return _with_retries(
+        page, "read OES department options", read_options, attempts
+    )
+
+
+def select_offering_department(
+    page: Page, dept_val: str, attempts: int = 4
+) -> None:
+    """Select a department in the offerings iframe, retrying after postbacks."""
+
+    def select():
+        frame = get_offerings_frame(page)
+        frame.select_option("#enrollmentHolder_cboDept", value=dept_val)
+        frame.wait_for_load_state("networkidle")
+        page.wait_for_timeout(2000)  # Wait for the AJAX postback to complete
+
+    _with_retries(
+        page,
+        f"select department value {dept_val}",
+        select,
+        attempts,
+    )
+
+
+def scrape_letter_subjects(
+    page: Page, index: int, attempts: int = 3
+) -> list[dict]:
+    """Click a letter filter and parse the list, retrying after postbacks."""
+
+    def scrape():
+        frame = get_offerings_frame(page)
+        letter_locator = frame.locator(
+            f"#enrollmentHolder_rptLinks_lnkLetter_{index}"
+        )
+        if letter_locator.count() == 0:
+            return []
+        letter_locator.click()
+        frame.wait_for_load_state("networkidle")
+        page.wait_for_timeout(1000)  # Give the list a moment to load
+        return parse_available_subjects(frame.content())
+
+    return _with_retries(
+        page, f"scrape letter index {index}", scrape, attempts
+    )
 
 
 def get_available_subjects(page: Page, departments: list[str] = None) -> list[dict]:
@@ -969,40 +1029,31 @@ def get_available_subjects(page: Page, departments: list[str] = None) -> list[di
         print(f"\nScanning department: {dept_text} (Value: {dept_val})...")
         
         try:
-            frame.select_option("#enrollmentHolder_cboDept", value=dept_val)
-            frame.wait_for_load_state("networkidle")
-            page.wait_for_timeout(2000) # Wait for AJAX postback to complete
+            select_offering_department(page, dept_val)
         except Exception as e:
             print(f"Error selecting dept {dept_text}: {e}")
             continue
 
         # Wait for the first letter link to ensure the list is loaded inside the iframe
         try:
+            frame = get_offerings_frame(page)
             frame.locator('#enrollmentHolder_rptLinks_lnkLetter_0').wait_for(state="attached", timeout=10000)
         except Exception as e:
             print(f"Could not find the letter links for subject filtering inside the iframe for {dept_text}.")
-            
+
         # Iterate through A-Z (0-25) inside the iframe
         for i in range(26):
             letter = chr(ord('A') + i)
             try:
-                letter_locator = frame.locator(f'#enrollmentHolder_rptLinks_lnkLetter_{i}')
-                # Check if it exists and wait for it
-                if letter_locator.count() > 0:
-                    letter_locator.click()
-                    frame.wait_for_load_state("networkidle")
-                    page.wait_for_timeout(1000) # Give it a moment to load
-                    
-                    html = frame.content()
-                    subjects = parse_available_subjects(html)
-                    # Add department info to each subject
-                    for subject in subjects:
-                        subject["dept"] = dept_text
-                    print(f"[{dept_text}] Scraped {len(subjects)} subjects for letter {letter}")
-                    all_subjects.extend(subjects)
+                subjects = scrape_letter_subjects(page, i)
+                # Add department info to each subject
+                for subject in subjects:
+                    subject["dept"] = dept_text
+                print(f"[{dept_text}] Scraped {len(subjects)} subjects for letter {letter}")
+                all_subjects.extend(subjects)
             except Exception as e:
                 print(f"Error scraping letter {letter} for {dept_text}: {e}")
-                
+
     return all_subjects
 
 def fetch_oes_announcement_text() -> str:
