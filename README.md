@@ -6,6 +6,8 @@ Quick tools for UNC's web portal and OES using CLI or TUI interface.
 - OES support
     - Export Block Schedules as ICS/PNG for subjects
     - Export currently enrolled subjects in premat as ICS
+    - Check subject slots from the OES tally (notifies once when a subject
+      opens, and again only after it has been full)
 - Check for changes in Grades
     - Notifies through ntfy
     
@@ -104,6 +106,16 @@ uv run main.py -h     # or: myunc-scraper -h
 ```bash
 uv run main.py --oes-available --depts scis,cas
 ```
+- For Slot Checker (course number or OES class code; space or comma separated)
+```bash
+# Tallies come from available_subjects.csv, so refresh it first.
+myunc-scraper --oes-available --depts scis
+myunc-scraper --slot-checker --subjects BIT221L-OBa 3056
+myunc-scraper --slot-checker --subjects BIT221L-OBa,3056
+```
+The first run of an open subject sends a notification; later runs stay quiet
+until the subject has been seen full again. In the TUI, choose
+**Run Slot Checker** and fuzzy-search for subjects instead of typing them.
 
 ## Data locations
 Run mode is detected from where the package is imported from, not the working directory:

@@ -18,6 +18,7 @@ dependencies = [
     "argcomplete>=3.6.3",
     "playwright-stealth>=2.0.3",
     "playwright-captcha>=0.1.5",
+    "inquirerpy>=0.3.4",
 ]
 
 [project.scripts]

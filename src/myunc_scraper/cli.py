@@ -34,6 +34,12 @@ from .change_detect import (
 from .notify import send_notification
 from . import __version__, block_sched_gen
 from .subject_tracker import track_subjects_for_period
+from .slot_checker import (
+    load_available_subjects,
+    parse_subject_selectors,
+    run_slot_checker as check_subject_slots,
+    subject_choices,
+)
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
 from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
 from .departments import short_dept_name
@@ -481,6 +487,68 @@ def run_subject_tracker(prospectus_path: str = None, year_level: str = None, sem
         print(f"Error: {e}")
 
 
+def select_slot_checker_subjects() -> list[str]:
+    """Fuzzy-search the available-subjects cache for subjects to check."""
+    try:
+        df = load_available_subjects()
+    except FileNotFoundError:
+        print(
+            f"Error: {AVAILABLE_SUBJECTS_CSV} does not exist. "
+            "Run 'myunc-scraper --oes-available' first."
+        )
+        return []
+
+    choices = subject_choices(df)
+    if not choices:
+        print("No subjects found in available_subjects.csv.")
+        return []
+
+    try:
+        from InquirerPy import inquirer as inquirer_fuzzy
+        from InquirerPy.base.control import Choice
+
+        selected = inquirer_fuzzy.fuzzy(
+            message="Search subjects to check",
+            choices=[Choice(value=value, name=label) for value, label in choices],
+            multiselect=True,
+            mandatory=False,
+            instruction="(type to filter, Space to toggle, Enter to confirm)",
+            max_height="70%",
+        ).execute()
+    except KeyboardInterrupt:
+        print()
+        return []
+
+    return [str(value) for value in (selected or [])]
+
+
+def run_slot_checker(subjects: list[str] = None):
+    print("Running Slot Checker...")
+    if not subjects:
+        if not TUI_MODE:
+            print("Error: pass one or more subjects with --subjects.")
+            return
+        subjects = select_slot_checker_subjects()
+        if not subjects:
+            return
+
+    print_cli_hint(
+        build_cli_command(
+            "--slot-checker",
+            options={"subjects": ",".join(subjects)},
+        )
+    )
+
+    try:
+        success = check_subject_slots(subjects)
+        if success:
+            print("Done. Slot check completed.")
+        else:
+            print("Could not complete slot check.")
+    except Exception as e:
+        print(f"Error: {e}")
+
+
 def scrape_all(force: bool = False, departments: list[str] = None):
 
     generate_schedule()
@@ -528,6 +596,7 @@ def scrape_multiple():
             "6": (generate_oes_available_subjects, "Export OES Available Subjects (CSV)"),
             "7": (generate_oes_block_schedules, "Generate OES Block Schedules (PNG)"),
             "10": (run_subject_tracker, "Run Subject Tracker"),
+            "13": (run_slot_checker, "Run Slot Checker"),
         }
         
         for task_id in selected:
@@ -608,6 +677,23 @@ def depts_completer(prefix, **kwargs):
     matches = [base + d for d in depts if d.lower().startswith(current_word.lower())]
     return matches
 
+
+def subjects_completer(prefix, **kwargs):
+    """Complete ``--subjects`` with course numbers and OES class codes."""
+    try:
+        df = load_available_subjects()
+    except Exception:
+        return []
+
+    current_word = prefix.split(",")[-1]
+    base = prefix[: len(prefix) - len(current_word)] if "," in prefix else ""
+    matches = []
+    for column in ("course_no", "code"):
+        for value in df[column].dropna().astype(str).unique():
+            if value.lower().startswith(current_word.lower()) and value not in matches:
+                matches.append(value)
+    return [base + value for value in matches]
+
 LAST_CHOICE_FILE = UPDATE_CHECKS_DIR / "last_choice.txt"
 
 def get_last_choice() -> str:
@@ -661,6 +747,18 @@ def main():
     parser.add_argument("--oes-block-sched", action="store_true", help="Generate OES Block Schedules (from CSV & Prospectus)")
     parser.add_argument("--oes-block-sched-ics", action="store_true", help="Generate OES Block Schedules as ICS (from CSV & Prospectus)")
     parser.add_argument("--track-subjects", action="store_true", help="Run Subject Tracker")
+    parser.add_argument(
+        "--slot-checker",
+        action="store_true",
+        help="Check OES subject tallies and notify when a slot becomes available",
+    )
+    parser.add_argument(
+        "--subjects",
+        nargs="+",
+        action="extend",
+        metavar="COURSE_NO|CODE",
+        help="Subjects for --slot-checker (course_no or OES class code; space or comma separated)",
+    ).completer = subjects_completer
     parser.add_argument(
         "--printout",
         type=str,
@@ -765,14 +863,17 @@ def main():
     if args.oes_password:
         os.environ["UNC_OES_PASSWORD"] = args.oes_password
 
+    if args.subjects and not args.slot_checker:
+        parser.error("--subjects can only be used with --slot-checker")
+
     # If no flags provided, run interactive menu
-    if not any([args.schedule, args.transcript, args.evaluation, args.all, args.oes_schedule, args.oes_available, args.oes_block_sched, args.oes_block_sched_ics, args.track_subjects, args.printout]):
+    if not any([args.schedule, args.transcript, args.evaluation, args.all, args.oes_schedule, args.oes_available, args.oes_block_sched, args.oes_block_sched_ics, args.track_subjects, args.slot_checker, args.printout]):
         TUI_MODE = True
         if "HEADLESS" not in os.environ:
             os.environ["HEADLESS"] = "false"  # Default to headful in TUI
 
         default_choice = get_last_choice()
-        valid_choices = ["1", "2", "3", "4", "5", "6", "7", "9", "10", "11", "12", "8", "toggle_headful"]
+        valid_choices = ["1", "2", "3", "4", "5", "6", "7", "9", "10", "11", "12", "13", "8", "toggle_headful"]
         if default_choice not in valid_choices:
             default_choice = "2"
 
@@ -792,6 +893,7 @@ def main():
                         ("Generate OES Block Schedules (ICS)", "9"),
                         ("Generate PNG/ICS Schedule from Printout", "11"),
                         ("Run Subject Tracker", "10"),
+                        ("Run Slot Checker", "13"),
                         ("View Available Subjects", "12"),
                         ("Scrape Multiple", "4"),
                         ("Exit", "8"),
@@ -829,6 +931,7 @@ def main():
                     "10": (run_subject_tracker, "Run Subject Tracker"),
                     "11": (generate_schedule_from_printout, "Generate PNG/ICS Schedule from Printout"),
                     "12": (view_available_subjects, "View Available Subjects"),
+                    "13": (run_slot_checker, "Run Slot Checker"),
                 }
 
                 action_info = actions.get(choice)
@@ -925,6 +1028,13 @@ def main():
                 )
             except Exception as e:
                 notify_error("track_subjects", e)
+                raise
+        if args.slot_checker:
+            try:
+                selectors = parse_subject_selectors(args.subjects)
+                run_slot_checker(subjects=selectors or None)
+            except Exception as e:
+                notify_error("slot_checker", e)
                 raise
         if args.printout:
             try:
