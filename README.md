@@ -65,6 +65,18 @@ Prospectus CSVs are not shipped in the wheel. Download them from the repository 
 ```bash
 myunc-scraper --download-prospectus
 ```
+
+### Automatic OES refresh
+Set this in `config.env` (or the environment) to refresh OES tallies before the
+Subject Tracker and Slot Checker run:
+```bash
+AUTO_REFRESH_OES=true
+```
+The departments to scan are inferred from `available_subjects.csv` by looking up
+the tracker's prospectus subjects or the Slot Checker's selected subjects. If the
+cache does not exist, the normal `--oes-available` department workflow runs first.
+Only the inferred departments are refreshed, and the result is merged into the cache.
+
 ### Shell completions (recommended)
 ```bash
 # Bash
@@ -108,7 +120,8 @@ uv run main.py --oes-available --depts scis,cas
 ```
 - For Slot Checker (course number or OES class code; space or comma separated)
 ```bash
-# Tallies come from available_subjects.csv, so refresh it first.
+# Tallies come from available_subjects.csv. Refresh it manually, or set
+# AUTO_REFRESH_OES=true to refresh only the selected subjects' departments.
 myunc-scraper --oes-available --depts scis
 myunc-scraper --slot-checker --subjects BIT221L-OBa 3056
 myunc-scraper --slot-checker --subjects BIT221L-OBa,3056

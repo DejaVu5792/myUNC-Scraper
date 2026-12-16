@@ -41,7 +41,15 @@ from .slot_checker import (
     subject_choices,
 )
 from .available_subjects_viewer import interactive_viewer as view_available_subjects
-from .config import UPDATE_CHECKS_DIR, EXPORT_DIR, BLOCKS_DIR, AVAILABLE_SUBJECTS_CSV, PROSPECTUS_DIR
+from .config import (
+    UPDATE_CHECKS_DIR,
+    EXPORT_DIR,
+    BLOCKS_DIR,
+    AVAILABLE_SUBJECTS_CSV,
+    PROSPECTUS_DIR,
+    auto_refresh_oes,
+)
+from .refresh import refresh_for_slot_checker, refresh_for_subject_tracker
 from .departments import short_dept_name
 import inquirer
 from inquirer.themes import BlueComposure
@@ -478,6 +486,9 @@ def run_subject_tracker(prospectus_path: str = None, year_level: str = None, sem
     )
 
     try:
+        if auto_refresh_oes():
+            refresh_for_subject_tracker(prospectus_path, year_level, semester)
+
         success = track_subjects_for_period(year_level, semester, prospectus_path)
         if success:
             print(f"Done. Subject tracking report generated.")
@@ -524,10 +535,17 @@ def select_slot_checker_subjects() -> list[str]:
 
 def run_slot_checker(subjects: list[str] = None):
     print("Running Slot Checker...")
+    pre_refreshed = False
+
     if not subjects:
         if not TUI_MODE:
             print("Error: pass one or more subjects with --subjects.")
             return
+        # The fuzzy selector needs a cache to list subjects. If there is none,
+        # run the normal OES workflow once so it can be built.
+        if auto_refresh_oes() and not Path(AVAILABLE_SUBJECTS_CSV).exists():
+            refresh_for_slot_checker([])
+            pre_refreshed = True
         subjects = select_slot_checker_subjects()
         if not subjects:
             return
@@ -540,6 +558,9 @@ def run_slot_checker(subjects: list[str] = None):
     )
 
     try:
+        if auto_refresh_oes() and not pre_refreshed:
+            refresh_for_slot_checker(subjects)
+
         success = check_subject_slots(subjects)
         if success:
             print("Done. Slot check completed.")
@@ -635,8 +656,11 @@ def execute_with_ui(action, title):
         "check_evaluation",
         "generate_oes_schedule",
         "generate_oes_available_subjects",
-        "scrape_multiple"
-    ]
+        "scrape_multiple",
+    ] or (
+        auto_refresh_oes()
+        and action.__name__ in ["run_subject_tracker", "run_slot_checker"]
+    )
     use_puppetbrowser = os.getenv("USE_PUPPETBROWSER", "false").lower() in ("true", "1", "yes")
     if os.environ.get("HEADLESS") == "false" and is_browser_task and not use_puppetbrowser:
         print_headful_disclaimer()
@@ -953,6 +977,8 @@ def main():
     # Run selected options
     use_puppetbrowser = os.getenv("USE_PUPPETBROWSER", "false").lower() in ("true", "1", "yes")
     runs_browser_task = any([args.all, args.schedule, args.transcript, args.evaluation, args.oes_schedule, args.oes_available])
+    if auto_refresh_oes() and (args.track_subjects or args.slot_checker):
+        runs_browser_task = True
     if runs_browser_task:
         _ensure_browser()
     if os.environ.get("HEADLESS") == "false" and not use_puppetbrowser and runs_browser_task:

@@ -1,12 +1,59 @@
-import os
-import pandas as pd
 import json
-from .block_sched_gen import titles_match, normalize_year, normalize_semester
-from .notify import send_notification
+import os
+
+import pandas as pd
+
+from .block_sched_gen import normalize_semester, normalize_year, titles_match
 from .change_detect import get_stored_content, store_content
-from .config import load_env, AVAILABLE_SUBJECTS_CSV
+from .config import AVAILABLE_SUBJECTS_CSV, load_env
+from .notify import send_notification
 
 load_env()
+
+
+def _text(value) -> str:
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
+
+
+def get_required_subjects(prospectus_path, year_level, semester) -> list[dict]:
+    """Return the prospectus subjects for a year level and semester."""
+    prop_df = pd.read_csv(prospectus_path)
+
+    # Filter prospectus for the specified period (normalized to avoid mismatch)
+    period_prop = prop_df[
+        (prop_df['year level'].apply(normalize_year) == normalize_year(year_level))
+        & (prop_df['semester'].apply(normalize_semester) == normalize_semester(semester))
+    ]
+    return period_prop[['subject id', 'subject description']].to_dict('records')
+
+
+def find_matching_row(required, avail_df):
+    """Return the first available-subjects row matching a prospectus subject."""
+    desc = _text(required.get('subject description'))
+    subj_id = _text(required.get('subject id'))
+
+    for _, row in avail_df.iterrows():
+        title = _text(row.get('title'))
+        course_no = _text(row.get('course_no'))
+        if titles_match(desc, title) or (subj_id and course_no.startswith(subj_id)):
+            return row
+    return None
+
+
+def matching_departments(required_subjects, avail_df) -> list[str]:
+    """Return the departments that the prospectus subjects appear in."""
+    depts = []
+    for req in required_subjects:
+        row = find_matching_row(req, avail_df)
+        if row is None:
+            continue
+        dept = _text(row.get('dept'))
+        if dept and dept not in depts:
+            depts.append(dept)
+    return depts
+
 
 def track_subjects_for_period(year_level, semester, prospectus_path, avail_path=None):
     if avail_path is None:
@@ -15,21 +62,13 @@ def track_subjects_for_period(year_level, semester, prospectus_path, avail_path=
         print(f"Error: {avail_path} does not exist. Please export OES available subjects to CSV first.")
         return False
         
-    prop_df = pd.read_csv(prospectus_path)
     avail_df = pd.read_csv(avail_path)
-    
-    # Filter prospectus for the specified period (normalized to avoid mismatch)
-    period_prop = prop_df[
-        (prop_df['year level'].apply(normalize_year) == normalize_year(year_level)) & 
-        (prop_df['semester'].apply(normalize_semester) == normalize_semester(semester))
-    ]
-    
-    if period_prop.empty:
+    required_subjects = get_required_subjects(prospectus_path, year_level, semester)
+
+    if not required_subjects:
         print(f"No subjects found in prospectus for {year_level} - {semester}.")
         return False
 
-    required_subjects = period_prop[['subject id', 'subject description']].to_dict('records')
-    
     tracker_key = f"tracker_{os.path.basename(prospectus_path)}_{year_level}_{semester}".replace(' ', '_').replace('.csv', '')
     old_available_str = get_stored_content(tracker_key)
     old_available = json.loads(old_available_str) if old_available_str else []
@@ -38,25 +77,14 @@ def track_subjects_for_period(year_level, semester, prospectus_path, avail_path=
     available_reqs = []
     available_subjects = []
     newly_available = []
-    available_count = 0
     
     print(f"\nTracking subjects for {year_level} - {semester}...")
     
     for req in required_subjects:
-        desc = req['subject description']
-        subj_id = req['subject id']
-        
-        # Check if this description matches any title in available subjects
-        # Or if the subject id matches the course_no (prefix)
-        found = False
-        for idx, row in avail_df.iterrows():
-            title = row['title']
-            course_no = str(row['course_no'])
-            if titles_match(desc, title) or course_no.startswith(subj_id):
-                found = True
-                break
-                
-        if found:
+        subj_id = _text(req.get('subject id'))
+
+        # Match by title, or by subject id against the course_no prefix.
+        if find_matching_row(req, avail_df) is not None:
             available_reqs.append(req)
             available_subjects.append(subj_id)
             if old_available_str is not None and subj_id not in old_available:

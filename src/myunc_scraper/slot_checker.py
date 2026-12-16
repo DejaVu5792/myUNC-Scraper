@@ -209,6 +209,14 @@ def resolve_subjects(
     return subjects, missing
 
 
+def departments_for_selectors(df: pd.DataFrame, selectors: list[str]) -> list[str]:
+    """Return the departments that the selected subjects belong to."""
+    subjects, _ = resolve_subjects(df, selectors)
+    return list(
+        dict.fromkeys(subject.dept for subject in subjects if subject.dept)
+    )
+
+
 def subject_choices(df: pd.DataFrame) -> list[tuple[str, str]]:
     """Return ``(course_no_or_key, label)`` pairs for interactive selection."""
     choices: list[tuple[str, str]] = []

@@ -79,6 +79,11 @@ NOTIFY_PRIORITY=5
 #   custom://example.com/webhook
 APPRISE_URLS=
 
+# Refresh OES available subjects before Subject Tracker / Slot Checker.
+# Departments are inferred from available_subjects.csv when possible;
+# otherwise the normal OES department workflow runs.
+AUTO_REFRESH_OES=false
+
 # FlareSolverr (Optional proxy bypass)
 # FLARESOLVERR_URL=http://localhost:8191/v1
 
@@ -103,6 +108,17 @@ def load_env() -> None:
             if value is None:
                 continue
             os.environ.setdefault(key, value)
+
+
+def auto_refresh_oes() -> bool:
+    """True when Subject Tracker / Slot Checker should refresh OES first."""
+    load_env()
+    return os.getenv("AUTO_REFRESH_OES", "false").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def create_config() -> bool:

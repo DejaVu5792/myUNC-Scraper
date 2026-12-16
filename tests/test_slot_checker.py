@@ -203,6 +203,31 @@ class SubjectChoicesTests(unittest.TestCase):
         self.assertIn("DBMS 2", label)
 
 
+class DepartmentsForSelectorsTests(unittest.TestCase):
+    def test_returns_unique_departments(self):
+        df = avail_df(
+            [
+                ["SCIS", "3052", "BIT221L-OBa", "3", "DBMS 2", "06:00PM-08:00PM W", "A", "JH-22", "", "37/40"],
+                ["SSNS", "1010", "GEC-EM-PJa", "3", "Entrepreneurial Mind", "08:00AM-09:00AM M", "A", "R", "", "10/40"],
+                ["SCIS", "3056", "BIT222L-OBa", "3", "Web Dev 2", "08:30AM-10:30AM W", "A", "JH-32", "", "40/40"],
+            ]
+        )
+
+        self.assertEqual(
+            slot_checker.departments_for_selectors(
+                df, ["BIT221L-OBa", "GEC-EM-PJa", "3056"]
+            ),
+            ["SCIS", "SSNS"],
+        )
+
+    def test_unknown_selector_has_no_departments(self):
+        df = avail_df(open_rows())
+
+        self.assertEqual(
+            slot_checker.departments_for_selectors(df, ["NOPE-123"]), []
+        )
+
+
 class ParseSelectorsTests(unittest.TestCase):
     def test_splits_commas_and_deduplicates(self):
         self.assertEqual(
